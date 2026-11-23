@@ -1,0 +1,36 @@
+{
+  "_설명": "복사해서 config.json으로 쓰기. 키·토큰은 여기 말고 환경변수에 (README 3절).",
+  "schedules": [
+    {
+      "name": "등교 (판교)",
+      "days": ["mon", "tue", "wed", "thu", "fri"],
+      "arrive_by": "09:00",
+      "alert_mode": "vibrate",
+      "plans": {
+        "A": {
+          "label": "A안 · 390번 → 신분당선",
+          "walk_to_stop_min": 1,
+          "station_id": "TODO_API_정류소ID",
+          "station_no": "29812",
+          "route_name": "390",
+          "ride_min": 36,
+          "after_bus_min": 5,
+          "transfer_margin_min": 2,
+          "rest_min": 4,
+          "_rest_min": "미금 → 판교 신분당선 + 개찰 시간. 확인 필요"
+        },
+        "B": {
+          "label": "B안 · (390번이 아닌 버스, 아직 미정)",
+          "walk_to_stop_min": null,
+          "station_id": "",
+          "station_no": "",
+          "route_name": "",
+          "ride_min": null,
+          "after_bus_min": null,
+          "transfer_margin_min": 2,
+          "rest_min": null
+        }
+      }
+    }
+  ]
+}

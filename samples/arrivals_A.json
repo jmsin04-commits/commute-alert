@@ -1,0 +1,13 @@
+{
+  "_설명": "가짜 응답 (모양은 경기도 버스도착 API v2 추정 — 실제 응답으로 교체 필요)",
+  "response": {
+    "msgBody": {
+      "busArrivalList": [
+        {"routeName": "390", "routeId": "TEST390", "predictTime1": 7, "plateNo1": "경기70바1111", "flag": "RUN",
+         "predictTime2": 20, "plateNo2": "경기70바2222"},
+        {"routeName": "10-5", "routeId": "TEST105", "predictTime1": 3, "plateNo1": "경기70바3333", "flag": "RUN",
+         "predictTime2": "", "plateNo2": ""}
+      ]
+    }
+  }
+}
