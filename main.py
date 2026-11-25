@@ -131,17 +131,26 @@ def run_live():
     plan_a, plan_b = sch["plans"]["A"], sch["plans"].get("B")
     bot = Bot(token, chat)
     arrive_by = at_today(datetime.now(), sch["arrive_by"])
-    fetch = lambda plan: bus_api.parse_arrivals(bus_api.fetch_raw(plan["node_id"], key))  # noqa: E731
+    def fetch(plan):
+        """조회 1회. 실패하면 None. 왜: 공공 API는 가끔 응답이 늦거나 끊긴다 → 루프가 죽지 않고 다시 시도."""
+        try:
+            return bus_api.parse_arrivals(bus_api.fetch_raw(plan["node_id"], key, timeout=10))
+        except (OSError, ValueError) as e:  # 시간 초과·연결 끊김·HTTP 오류·JSON 깨짐
+            print(f"[{hhmm(datetime.now())}] 조회 실패, 30초 뒤 다시: {type(e).__name__}", flush=True)
+            return None
     target_eta, msg_id, offset = None, None, 0
 
     def on_miss(now, arrivals_a, missed_eta):
-        arrivals_b = fetch(plan_b) if plan_b and plan_b.get("node_id") else []
+        arrivals_b = (fetch(plan_b) or []) if plan_b and plan_b.get("node_id") else []
         bot.send(miss_message(now, arrive_by, plan_a, plan_b, arrivals_a, arrivals_b, missed_eta,
                               train_of(now, sch)))
 
     while True:
         now = datetime.now()
         arrivals = fetch(plan_a)
+        if arrivals is None:
+            time.sleep(30)
+            continue
         if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
             choice, offset = bot.poll_button(offset)
             if choice != "boarded":
