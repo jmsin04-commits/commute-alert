@@ -33,7 +33,7 @@
           "walk_to_stop_min": 16,
           "node_id": "CHB272043072",
           "station_no": "43072",
-          "route_name": ["112", "159", "131", "120"],
+          "route_name": ["112", "159", "131", "120", "급행1"],
           "ride_min": 7,
           "after_bus_min": 6,
           "transfer_margin_min": 1,
