@@ -58,5 +58,10 @@ class Bot:
             cq = u.get("callback_query")
             if cq:
                 choice = cq.get("data")
-                self._call("answerCallbackQuery", {"callback_query_id": cq["id"]})
+                toast = {"boarded": "좋아요, 잘 다녀오세요!", "missed": "확인했어요 · 다음 버스를 계산할게요"}
+                try:  # 누른 지 오래된 버튼은 답하면 400 → 무시. 왜: 답장 실패로 놓침 안내까지 멈추면 안 된다
+                    self._call("answerCallbackQuery", {"callback_query_id": cq["id"],
+                                                       "text": toast.get(choice, "")})
+                except OSError:  # urllib의 HTTPError·URLError 모두 OSError
+                    pass
         return choice, offset
