@@ -8,7 +8,8 @@ from datetime import datetime, timedelta
 
 # 예측을 믿기 어려운 상태. TAGO 응답에는 상태 필드가 없고, 회차지 대기 차는 응답에 아예 안 나온다 [실행].
 # → 그 구간은 시간표(next_from_timetable)로 계획. 상태 값이 생기면 여기에 추가.
-WAITING_STATES = {"WAIT", "회차대기", "출발대기"}
+WAITING_STATES = {"WAIT", "회차대기", "출발대기", "STALE"}
+STALE_LIMIT_MIN = 5  # 같은 예측이 이만큼 이상 그대로면 'STALE'(예측 불안정)
 
 
 @dataclass
@@ -19,6 +20,42 @@ class Arrival:
     plate: str              # 차량 번호. TAGO에는 없어서 노선 ID로 대신 채운다
     status: str = "RUN"
     stops_left: int = 0     # 남은 정류장 수 (TAGO arrprevstationcnt)
+
+
+@dataclass
+class Seen:
+    """어떤 버스의 예측값을 처음 본 시각. 같은 값이 반복되는 동안 유지한다."""
+    raw_min: float
+    since: datetime
+
+
+def corrected_eta(raw_min: float, now: datetime, seen, eps: float = 0.05):
+    """같은 예측이 연속으로 오면 흐른 시간만큼 빼서 쓴다 (예측 → 보정, 상태 추정의 기본 구조).
+
+    반환: (보정된 남은 분, 값이 멈춰 있던 분, 갱신된 Seen)
+    왜: BIS가 정류장 통과 때만 다시 계산하면 그 사이엔 숫자가 멈춰 있다 (11-25 19:37·19:40 둘 다 26.4분 [실행]).
+        그대로 믿으면 알림이 늦어진다 → 실제로는 시간이 흐른 만큼 버스가 가까워졌다고 본다.
+    """
+    if seen is not None and abs(raw_min - seen.raw_min) <= eps:
+        stale = (now - seen.since).total_seconds() / 60
+        return max(0.0, raw_min - stale), stale, seen
+    return raw_min, 0.0, Seen(raw_min, now)  # 새 측정 → 그대로 믿고 기준 시각 갱신
+
+
+def correct_arrivals(arrivals: list, now: datetime, memory: dict) -> list:
+    """응답 전체에 corrected_eta 적용. memory는 (노선, 같은 노선 안 순번) → Seen, 호출 사이에 유지.
+
+    값이 STALE_LIMIT_MIN 이상 멈춰 있으면 status='STALE' → 1분마다 조회, 알림 1.5분 앞당김.
+    """
+    out, rank, new_mem = [], {}, {}
+    for a in sorted(arrivals, key=lambda x: (x.route, x.eta_min)):
+        k = (a.route, rank.setdefault(a.route, 0))
+        rank[a.route] += 1
+        eta, stale, new_mem[k] = corrected_eta(a.eta_min, now, memory.get(k))
+        out.append(Arrival(a.route, eta, a.plate, "STALE" if stale >= STALE_LIMIT_MIN else a.status, a.stops_left))
+    memory.clear()
+    memory.update(new_mem)
+    return out
 
 
 def departure_window(bus_eta: datetime, walk_min: float, early_min: float = 0):

@@ -94,6 +94,28 @@ class ChooseAfterMiss(unittest.TestCase):
         self.assertEqual(p.choose_after_miss(self.by, self.by + M(3), None), ("A", "3분 늦을 수 있어요"))
 
 
+class StaleEta(unittest.TestCase):
+    """11-25 19:37·19:40 둘 다 159번 26.4분 [실행] → 흐른 3분을 빼서 23.4분으로."""
+
+    def test_same_value_is_dead_reckoned(self):
+        _, _, seen = p.corrected_eta(26.4, T0, None)
+        eta, stale, _ = p.corrected_eta(26.4, T0 + M(3), seen)
+        self.assertAlmostEqual(eta, 23.4)
+        self.assertAlmostEqual(stale, 3)
+
+    def test_new_value_resets(self):
+        _, _, seen = p.corrected_eta(26.4, T0, None)
+        eta, stale, seen2 = p.corrected_eta(20.1, T0 + M(6), seen)
+        self.assertEqual((eta, stale, seen2.since), (20.1, 0.0, T0 + M(6)))
+
+    def test_long_freeze_marks_stale(self):
+        mem = {}
+        p.correct_arrivals([p.Arrival("159", 26.4, "")], T0, mem)
+        out = p.correct_arrivals([p.Arrival("159", 26.4, "")], T0 + M(5), mem)
+        self.assertEqual(out[0].status, "STALE")
+        self.assertEqual(p.poll_interval_sec(out[0].eta_min, out[0].status), 60)
+
+
 class Parse(unittest.TestCase):
     """TAGO items 모양 3가지 — 11-25 실제 응답 [실행]."""
     S = Path(__file__).resolve().parents[1] / "samples"

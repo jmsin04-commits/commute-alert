@@ -139,6 +139,7 @@ def run_live():
             print(f"[{hhmm(datetime.now())}] 조회 실패, 30초 뒤 다시: {type(e).__name__}", flush=True)
             return None
     target_eta, msg_id, offset = None, None, 0
+    memory = {}  # 예측값이 멈춰 있는지 기억 (planner.correct_arrivals)
 
     def on_miss(now, arrivals_a, missed_eta):
         arrivals_b = (fetch(plan_b) or []) if plan_b and plan_b.get("node_id") else []
@@ -183,13 +184,15 @@ def run_live():
             if handle(wait(30), datetime.now(), target_eta):
                 return
             continue
+        arrivals = planner.correct_arrivals(arrivals, now, memory)
         if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
             choice, offset = bot.poll_button(offset)
             if choice != "boarded":
                 on_miss(now, arrivals, target_eta)
             return
         cand = planner.pick_target(arrivals, plan_a["route_name"], plan_a["walk_to_stop_min"])
-        seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" for x in arrivals) or "도착 예정 없음"
+        seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" + ("(멈춤)" if x.status == "STALE" else "")
+                         for x in arrivals) or "도착 예정 없음"
         print(f"[{hhmm(now)}] {plan_a['label']} · 목표 {plan_a['route_name']}번 "
               f"{f'{cand.eta_min:.1f}분 뒤' if cand else '없음'} | 정류장 전체: {seen}", flush=True)
         if not cand:  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
@@ -197,7 +200,8 @@ def run_live():
                 return
             continue
         eta = now + timedelta(minutes=cand.eta_min)
-        _, _, notify_at = planner.departure_window(eta, plan_a["walk_to_stop_min"])
+        early = 1.5 if cand.status in planner.WAITING_STATES else 0  # 예측이 불안하면 일찍
+        _, _, notify_at = planner.departure_window(eta, plan_a["walk_to_stop_min"], early)
         # 왜 max?  조회 간격 때문에 알림 시각이 지나서 보내게 되면, 지난 시각이 아니라 보내는 시각을 적는다
         text = departure_text(plan_a, cand, eta, max(now, notify_at), planner.arrival_at_destination(eta, plan_a))
         if msg_id is None and now >= notify_at:
