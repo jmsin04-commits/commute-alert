@@ -148,6 +148,9 @@ def run_live():
                 on_miss(now, arrivals, target_eta)
             return
         cand = planner.pick_target(arrivals, plan_a["route_name"], plan_a["walk_to_stop_min"])
+        seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" for x in arrivals) or "도착 예정 없음"
+        print(f"[{hhmm(now)}] {plan_a['label']} · 목표 {plan_a['route_name']}번 "
+              f"{f'{cand.eta_min:.1f}분 뒤' if cand else '없음'} | 정류장 전체: {seen}", flush=True)
         if not cand:
             time.sleep(60)  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
             continue
