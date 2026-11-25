@@ -145,11 +145,43 @@ def run_live():
         bot.send(miss_message(now, arrive_by, plan_a, plan_b, arrivals_a, arrivals_b, missed_eta,
                               train_of(now, sch)))
 
+    def wait(sec):
+        """sec초 기다리며, 알림을 보낸 뒤라면 그동안 버튼을 계속 확인(롱폴링). 반환: 눌린 값 또는 None.
+
+        왜: 조회 간격(최대 3분) 동안 버튼을 안 보면 [놓쳤어요]에 몇 분 뒤에야 반응한다.
+        """
+        nonlocal offset
+        end = time.time() + sec
+        while (left := end - time.time()) > 0:
+            if msg_id is None:
+                time.sleep(left)
+                return None
+            try:
+                choice, offset = bot.poll_button(offset, timeout=int(min(25, max(1, left))))
+            except OSError:  # 텔레그램 응답 지연 → 잠깐 쉬고 계속
+                time.sleep(min(5, left))
+                continue
+            if choice:
+                return choice
+        return None
+
+    def handle(choice, now, missed_eta):
+        """버튼 처리. 반환 True면 루프 종료."""
+        if choice == "boarded":
+            print(f"[{hhmm(now)}] [탔어요] → 종료", flush=True)
+            return True
+        if choice == "missed":
+            print(f"[{hhmm(now)}] [놓쳤어요] → 재계산 안내", flush=True)
+            on_miss(now, [], missed_eta)  # 그 차는 놓쳤으니 A안 다음 차는 시간표로
+            return True
+        return False
+
     while True:
         now = datetime.now()
         arrivals = fetch(plan_a)
         if arrivals is None:
-            time.sleep(30)
+            if handle(wait(30), datetime.now(), target_eta):
+                return
             continue
         if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
             choice, offset = bot.poll_button(offset)
@@ -160,8 +192,9 @@ def run_live():
         seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" for x in arrivals) or "도착 예정 없음"
         print(f"[{hhmm(now)}] {plan_a['label']} · 목표 {plan_a['route_name']}번 "
               f"{f'{cand.eta_min:.1f}분 뒤' if cand else '없음'} | 정류장 전체: {seen}", flush=True)
-        if not cand:
-            time.sleep(60)  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
+        if not cand:  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
+            if handle(wait(60), datetime.now(), target_eta):
+                return
             continue
         eta = now + timedelta(minutes=cand.eta_min)
         _, _, notify_at = planner.departure_window(eta, plan_a["walk_to_stop_min"])
@@ -171,13 +204,8 @@ def run_live():
         elif msg_id is not None and planner.should_update_alert(target_eta, eta):
             bot.edit(msg_id, text)
             target_eta = eta
-        choice, offset = bot.poll_button(offset)
-        if choice == "boarded":
+        if handle(wait(planner.poll_interval_sec(cand.eta_min, cand.status)), datetime.now(), target_eta or eta):
             return
-        if choice == "missed":
-            on_miss(now, [], target_eta or eta)  # 그 차는 놓쳤으니 A안 다음 차는 시간표로
-            return
-        time.sleep(planner.poll_interval_sec(cand.eta_min, cand.status))
 
 
 if __name__ == "__main__":
