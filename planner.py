@@ -6,7 +6,9 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-WAITING_STATES = {"WAIT", "회차대기", "출발대기"}  # 예측을 믿기 어려운 상태. 실제 API 값은 확인 필요
+# 예측을 믿기 어려운 상태. TAGO 응답에는 상태 필드가 없고, 회차지 대기 차는 응답에 아예 안 나온다 [실행].
+# → 그 구간은 시간표(next_from_timetable)로 계획. 상태 값이 생기면 여기에 추가.
+WAITING_STATES = {"WAIT", "회차대기", "출발대기"}
 
 
 @dataclass
@@ -14,8 +16,9 @@ class Arrival:
     """정류장 도착 예정 버스 1대. API 응답 모양과 무관하게 이 형태로 바꿔 쓴다."""
     route: str
     eta_min: float
-    plate: str
+    plate: str              # 차량 번호. TAGO에는 없어서 노선 ID로 대신 채운다
     status: str = "RUN"
+    stops_left: int = 0     # 남은 정류장 수 (TAGO arrprevstationcnt)
 
 
 def departure_window(bus_eta: datetime, walk_min: float, early_min: float = 0):
@@ -50,21 +53,44 @@ def should_update_alert(prev_eta: datetime, new_eta: datetime, threshold_min: fl
     return abs((new_eta - prev_eta).total_seconds()) >= threshold_min * 60
 
 
-def bus_passed(target_plate: str, arrivals: list, route: str) -> bool:
-    """알림 때 기억한 차량이 해당 노선 도착 예정 목록에서 사라지면 '지나감'.
+def bus_passed(target_eta: datetime, arrivals: list, route: str, now: datetime,
+               tol_min: float = 3) -> bool:
+    """알림 때 기억한 도착 예정 시각 근처의 해당 노선 버스가 목록에서 사라지면 '지나감'.
 
-    왜: 도착 시간만 보면 다음 차와 헷갈린다. 차량 번호로 같은 버스를 추적한다.
+    왜 시각으로?  TAGO에는 차량 번호가 없다. 같은 노선이라도 다음 차는 도착 예정이 크게 다르니
+    '기억한 시각 ±tol_min 안에 오는 차가 아직 있나'로 같은 버스인지 가린다.
+    왜 도착 1분 전까지는 False?  정류장 직전에서 신호가 잠깐 끊겨 목록에서 빠지는 오판을 줄이려고.
     """
-    plates = {a.plate for a in arrivals if a.route == route and a.plate}
-    return target_plate not in plates
+    if now < target_eta - timedelta(minutes=1):
+        return False
+    for a in arrivals:
+        if a.route == route and abs((now + timedelta(minutes=a.eta_min) - target_eta).total_seconds()) <= tol_min * 60:
+            return False
+    return True
 
 
-def pick_target(arrivals: list, route: str, walk_min: float):
+def next_from_timetable(after: datetime, times: list, offset_min: float = 0):
+    """시간표('HH:MM' 목록)에서 after 이후 첫 차의 이 정류장 도착 시각. 없으면 None.
+
+    왜: 999번처럼 회차지에서 출발 전인 차는 실시간 응답에 없다 → 그동안은 시간표로 계획한다.
+    offset_min: 시간표 기준 정류장(교통대 회차지 출발)에서 실제 탑승 정류장까지 걸리는 분.
+    """
+    for hm in times:
+        h, m = map(int, hm.split(":"))
+        t = after.replace(hour=h, minute=m, second=0, microsecond=0) + timedelta(minutes=offset_min)
+        if t > after:
+            return t
+    return None
+
+
+def pick_target(arrivals: list, route, walk_min: float):
     """걸어가서 탈 수 있는(도착 예정 > 도보 시간) 해당 노선의 가장 빠른 버스.
 
+    route: 노선 번호 하나('999') 또는 여러 개(['112', '159']) — B안은 여러 노선 중 먼저 오는 차.
     왜: 이미 걸어가도 못 타는 버스를 목표로 잡으면 '지금 출발'이 거짓 알림이 된다.
     """
-    cands = sorted((a for a in arrivals if a.route == route and a.eta_min > walk_min),
+    routes = {route} if isinstance(route, str) else set(route)
+    cands = sorted((a for a in arrivals if a.route in routes and a.eta_min > walk_min),
                    key=lambda a: a.eta_min)
     return cands[0] if cands else None
 

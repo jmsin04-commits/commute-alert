@@ -1,0 +1,1 @@
+{"_설명": "가짜 응답 (모양은 실제 TAGO와 같음). 18:35 체육관: 999번 14분 뒤(18:49)", "response":{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."},"body":{"items":{"item":[{"arrprevstationcnt":2,"arrtime":840,"nodeid":"CHB272043076","nodenm":"한국교통대(체육관)","routeid":"CHB272000378","routeno":999,"routetp":"일반버스","vehicletp":"일반차량"}]},"numOfRows":10,"pageNo":1,"totalCount":1}}}

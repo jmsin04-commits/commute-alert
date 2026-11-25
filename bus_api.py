@@ -1,7 +1,10 @@
-"""경기도 버스 도착 정보 조회 + 응답 파싱.
+"""국토교통부 TAGO 버스도착정보 조회 + 응답 파싱 (충주, cityCode 33020).
 
-⚠ 오퍼레이션 주소·필드 이름은 아직 공식 문서로 확인하지 못했다 (README '확인 필요' 1~3).
-   API 키를 받으면 실제 응답 1개를 samples/에 저장하고 parse_arrivals()만 맞추면 된다.
+2026-11-25 실제 응답으로 확인 [실행]:
+- 오퍼레이션: 정류소별 도착예정정보 목록 (getSttnAcctoArvlPrearngeInfoList)
+- 필드: arrtime(초), arrprevstationcnt, routeid, routeno(숫자), nodeid, vehicletp
+- 차량 번호·운행 상태 필드는 없음 → 놓침 판단은 '도착 예정이 사라졌는지'로 (planner.bus_passed)
+- items 모양 3가지: 여러 건 → {"item": [...]}, 1건 → {"item": {...}}, 0건 → ""
 """
 import json
 import urllib.parse
@@ -9,44 +12,44 @@ import urllib.request
 
 from planner import Arrival
 
-# TODO 확인 필요: 공공데이터포털 '경기도_버스도착정보 조회' 상세 페이지의 요청 주소
-BASE_URL = "https://apis.data.go.kr/6410000/busarrivalservice/v2/getBusArrivalListv2"
+BASE_URL = "https://apis.data.go.kr/1613000/ArvlInfoInqireService/getSttnAcctoArvlPrearngeInfoList"
+CITY_CODE = "33020"  # 충주 (getCtyCodeList로 확인)
 
 
-def fetch_raw(station_id: str, service_key: str, timeout: float = 5) -> dict:
+def fetch_raw(node_id: str, service_key: str, city_code: str = CITY_CODE, timeout: float = 5) -> dict:
     """정류소 하나의 도착 예정 목록 원본(JSON).
 
+    왜 '특정노선' 오퍼레이션 대신 목록?  999번은 노선 ID가 2개(터미널행 378 / 차고지행 379)라
+    한 번에 받아서 노선 번호로 거르는 편이 호출이 적다.
     왜 표준 라이브러리만?  WSL에 패키지 설치 없이 바로 돌리려고.
     """
-    q = urllib.parse.urlencode({"serviceKey": service_key, "stationId": station_id, "format": "json"})
+    q = urllib.parse.urlencode({"serviceKey": service_key, "cityCode": city_code, "nodeId": node_id,
+                                "_type": "json", "numOfRows": 50})
     with urllib.request.urlopen(f"{BASE_URL}?{q}", timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
-def load_mock(path: str) -> dict:
-    """samples/의 가짜 응답. 왜: 키 없이도 전체 흐름을 시험하려고."""
+def load_mock(path) -> dict:
+    """samples/의 응답 파일. 왜: 키 없이도 전체 흐름을 시험하려고."""
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
-def parse_arrivals(raw: dict) -> list:
-    """원본 → Arrival 목록. 버스 2대분(1·2번째 도착 예정)을 펼친다.
+def _items(raw: dict) -> list:
+    """items의 3가지 모양(목록 / 객체 1개 / 빈 문자열)을 항상 목록으로."""
+    items = raw.get("response", {}).get("body", {}).get("items") or {}
+    items = items.get("item", []) if isinstance(items, dict) else []
+    return [items] if isinstance(items, dict) else list(items)
 
-    왜 펼치나: 놓침 판단은 '다음 차'까지 차량 번호로 봐야 해서.
-    필드 이름(predictTime1, plateNo1, flag)은 TODO 확인 필요.
-    """
-    body = raw.get("response", {}).get("msgBody", {}) or {}
-    items = body.get("busArrivalList", []) or []
-    if isinstance(items, dict):  # 1건이면 리스트가 아니라 객체로 오는 API가 많다 (확인 필요)
-        items = [items]
+
+def parse_arrivals(raw: dict) -> list:
+    """원본 → Arrival 목록 (버스 1대 = 1건)."""
     out = []
-    for it in items:
-        route = str(it.get("routeName", ""))
-        status = str(it.get("flag", "RUN"))
-        for i in (1, 2):
-            eta = it.get(f"predictTime{i}")
-            if eta in (None, ""):
-                continue
-            out.append(Arrival(route=route, eta_min=float(eta),
-                               plate=str(it.get(f"plateNo{i}", "")), status=status))
+    for it in _items(raw):
+        sec = it.get("arrtime")
+        if sec in (None, ""):
+            continue
+        out.append(Arrival(route=str(it.get("routeno", "")), eta_min=float(sec) / 60,
+                           plate=str(it.get("routeid", "")),  # 차량 번호가 없어 노선 ID를 대신 기록
+                           stops_left=int(it.get("arrprevstationcnt") or 0)))
     return out

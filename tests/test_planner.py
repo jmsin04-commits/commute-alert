@@ -40,14 +40,41 @@ class TwoMinuteRule(unittest.TestCase):
 
 
 class BusPassed(unittest.TestCase):
-    def test_by_plate(self):
-        arr = [p.Arrival("390", 12, "B"), p.Arrival("10-5", 3, "A")]
-        self.assertTrue(p.bus_passed("A", arr, "390"))   # 다른 노선에 같은 번호가 있어도 지나감
-        self.assertFalse(p.bus_passed("B", arr, "390"))
+    """TAGO에는 차량 번호가 없어 '기억한 도착 시각 근처의 차가 사라졌나'로 판단."""
+    eta = T0 + M(10)
+
+    def test_gone_after_eta(self):
+        self.assertTrue(p.bus_passed(self.eta, [], "999", now=T0 + M(11)))
+
+    def test_still_listed_is_not_passed(self):
+        late = [p.Arrival("999", 1, "R")]  # 2분 늦게 오는 중
+        self.assertFalse(p.bus_passed(self.eta, late, "999", now=T0 + M(11)))
+
+    def test_next_bus_or_other_route_does_not_count(self):
+        arr = [p.Arrival("999", 100, "R"), p.Arrival("112", 0.5, "S")]
+        self.assertTrue(p.bus_passed(self.eta, arr, "999", now=T0 + M(11)))
+
+    def test_no_decision_before_eta(self):
+        self.assertFalse(p.bus_passed(self.eta, [], "999", now=T0 + M(5)))  # 신호 끊김 오판 방지
 
     def test_pick_target_skips_unreachable(self):
-        arr = [p.Arrival("390", 0.5, "X"), p.Arrival("390", 9, "Y")]
-        self.assertEqual(p.pick_target(arr, "390", walk_min=1).plate, "Y")
+        arr = [p.Arrival("999", 0.5, "X"), p.Arrival("999", 9, "Y")]
+        self.assertEqual(p.pick_target(arr, "999", walk_min=1).plate, "Y")
+
+    def test_pick_target_multi_route(self):
+        arr = [p.Arrival("120", 25, "A"), p.Arrival("112", 18, "B"), p.Arrival("152", 5, "C")]
+        self.assertEqual(p.pick_target(arr, ["112", "120"], walk_min=16).route, "112")
+
+
+class Timetable(unittest.TestCase):
+    times = ["17:27", "18:47", "20:30"]
+
+    def test_next_after_miss(self):
+        t = p.next_from_timetable(datetime(2026, 11, 27, 18, 51), self.times, offset_min=2)
+        self.assertEqual(t, datetime(2026, 11, 27, 20, 32))
+
+    def test_none_after_last(self):
+        self.assertIsNone(p.next_from_timetable(datetime(2026, 11, 27, 21, 0), self.times))
 
 
 class ChooseAfterMiss(unittest.TestCase):
@@ -68,15 +95,20 @@ class ChooseAfterMiss(unittest.TestCase):
 
 
 class Parse(unittest.TestCase):
-    def test_sample_expands_two_buses(self):
-        raw = bus_api.load_mock(Path(__file__).resolve().parents[1] / "samples/arrivals_A.json")
-        arr = bus_api.parse_arrivals(raw)
-        self.assertEqual([a.plate for a in arr if a.route == "390"], ["경기70바1111", "경기70바2222"])
+    """TAGO items 모양 3가지 — 11-25 실제 응답 [실행]."""
+    S = Path(__file__).resolve().parents[1] / "samples"
+
+    def test_real_list(self):
+        arr = bus_api.parse_arrivals(bus_api.load_mock(self.S / "real_43072_1905.json"))
+        self.assertEqual([(a.route, round(a.eta_min, 2)) for a in arr],
+                         [("120", 10.93), ("152", 21.35), ("112", 3.58)])  # arrtime은 초
+
+    def test_real_empty_string(self):
+        self.assertEqual(bus_api.parse_arrivals(bus_api.load_mock(self.S / "real_empty.json")), [])
 
     def test_single_item_as_dict(self):
-        raw = {"response": {"msgBody": {"busArrivalList": {"routeName": "390", "predictTime1": 4,
-                                                           "plateNo1": "Z"}}}}
-        self.assertEqual(len(bus_api.parse_arrivals(raw)), 1)
+        raw = {"response": {"body": {"items": {"item": {"routeno": 999, "arrtime": 120}}}}}
+        self.assertEqual(bus_api.parse_arrivals(raw)[0].route, "999")
 
 
 if __name__ == "__main__":
