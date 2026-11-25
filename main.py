@@ -198,7 +198,8 @@ def run_live():
             continue
         eta = now + timedelta(minutes=cand.eta_min)
         _, _, notify_at = planner.departure_window(eta, plan_a["walk_to_stop_min"])
-        text = departure_text(plan_a, cand, eta, notify_at, planner.arrival_at_destination(eta, plan_a))
+        # 왜 max?  조회 간격 때문에 알림 시각이 지나서 보내게 되면, 지난 시각이 아니라 보내는 시각을 적는다
+        text = departure_text(plan_a, cand, eta, max(now, notify_at), planner.arrival_at_destination(eta, plan_a))
         if msg_id is None and now >= notify_at:
             target_eta, msg_id = eta, bot.send(text, buttons=True)
         elif msg_id is not None and planner.should_update_alert(target_eta, eta):
