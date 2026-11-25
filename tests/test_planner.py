@@ -116,6 +116,17 @@ class StaleEta(unittest.TestCase):
         self.assertEqual(p.poll_interval_sec(out[0].eta_min, out[0].status), 60)
 
 
+class StationLookup(unittest.TestCase):
+    def test_fallback_rule_when_api_fails(self):
+        import urllib.request
+        orig = urllib.request.urlopen
+        urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(OSError("offline"))
+        try:
+            self.assertEqual(bus_api.node_id_from_no("43076", "k"), "CHB272043076")  # 11-25 실제 ID와 같음
+        finally:
+            urllib.request.urlopen = orig
+
+
 class Parse(unittest.TestCase):
     """TAGO items 모양 3가지 — 11-25 실제 응답 [실행]."""
     S = Path(__file__).resolve().parents[1] / "samples"

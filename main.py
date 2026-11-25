@@ -129,6 +129,10 @@ def run_live():
         raise SystemExit("환경변수 TAGO_KEY, TG_BOT_TOKEN, TG_CHAT_ID를 먼저 설정하세요 (README 3절)")
     sch = load_config()["schedules"][0]
     plan_a, plan_b = sch["plans"]["A"], sch["plans"].get("B")
+    for plan in (plan_a, plan_b):  # 정류장 번호만 있으면 ID를 알아서 찾는다
+        if plan and plan.get("station_no") and not plan.get("node_id"):
+            plan["node_id"] = bus_api.node_id_from_no(plan["station_no"], key)
+            print(f"{plan['label']}: 정류장 {plan['station_no']} → {plan['node_id']}", flush=True)
     bot = Bot(token, chat)
     arrive_by = at_today(datetime.now(), sch["arrive_by"])
     def fetch(plan):

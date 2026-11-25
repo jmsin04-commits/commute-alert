@@ -29,6 +29,27 @@ def fetch_raw(node_id: str, service_key: str, city_code: str = CITY_CODE, timeou
         return json.loads(r.read().decode("utf-8"))
 
 
+STATION_URL = "https://apis.data.go.kr/1613000/BusSttnInfoInqireService/getSttnNoList"
+
+
+def node_id_from_no(station_no: str, service_key: str, city_code: str = CITY_CODE) -> str:
+    """카카오맵에 보이는 정류장 번호(예: 43076) → TAGO 정류소 ID(예: CHB272043076).
+
+    왜: 사용자가 CHB272… 같은 내부 ID를 몰라도 되게. 정류소정보 API(getSttnNoList)로 찾고,
+    API가 실패하면 충주 규칙(CHB272 + 0 + 번호, 11-25 확인 [실행])으로 대신한다.
+    """
+    try:
+        q = urllib.parse.urlencode({"serviceKey": service_key, "cityCode": city_code,
+                                    "nodeNo": station_no, "_type": "json"})
+        with urllib.request.urlopen(f"{STATION_URL}?{q}", timeout=10) as r:
+            for it in _items(json.loads(r.read().decode("utf-8"))):
+                if str(it.get("nodeno")) == str(station_no):
+                    return str(it["nodeid"])
+    except (OSError, ValueError, KeyError):
+        pass
+    return f"CHB272{int(station_no):06d}"
+
+
 def load_mock(path) -> dict:
     """samples/의 응답 파일. 왜: 키 없이도 전체 흐름을 시험하려고."""
     with open(path, encoding="utf-8") as f:
