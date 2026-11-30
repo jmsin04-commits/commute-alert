@@ -29,6 +29,16 @@ class Bot:
         with urllib.request.urlopen(req, timeout=35) as r:
             return json.loads(r.read().decode("utf-8"))
 
+    def check(self) -> str:
+        """토큰 확인(getMe). 틀리면 SystemExit. 왜: 틀린 토큰은 첫 알림 순간에야 404로 죽는다 (11-30 실제 발생)."""
+        if self.dry_run:
+            return "dry-run"
+        try:
+            return self._call("getMe", {})["result"].get("username", "")
+        except OSError as e:
+            raise SystemExit(f"텔레그램 봇 토큰이 맞지 않아요({getattr(e, 'code', e)}). "
+                             f"BotFather의 토큰을 TG_BOT_TOKEN에 다시 넣으세요 (보통 46자, 지금 {len(self.token)}자)")
+
     def send(self, text: str, buttons: bool = False) -> int:
         """새 알림. 반환 = message_id (나중에 수정할 때 필요)."""
         p = {"chat_id": self.chat_id, "text": text}

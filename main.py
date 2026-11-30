@@ -162,6 +162,7 @@ def run_live():
             plan["node_id"] = bus_api.node_id_from_no(plan["station_no"], key)
             print(f"{plan['label']}: 정류장 {plan['station_no']} → {plan['node_id']}", flush=True)
     bot = Bot(token, chat)
+    print(f"텔레그램 봇 확인: @{bot.check()}", flush=True)
     arrive_by = at_today(datetime.now(), sch["arrive_by"])
     def fetch(plan):
         """조회 1회. 실패하면 None. 왜: 공공 API는 가끔 응답이 늦거나 끊긴다 → 루프가 죽지 않고 다시 시도."""
