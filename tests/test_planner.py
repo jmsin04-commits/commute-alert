@@ -127,7 +127,32 @@ class StationLookup(unittest.TestCase):
             urllib.request.urlopen = orig
 
 
+class Fusion(unittest.TestCase):
+    """시간표 + 실시간 섞기. 11-25 159번: 시간표 20:02, TAGO 19:35에 20:06 예측, 실제 20:01."""
+    now = datetime(2026, 11, 25, 19, 35)
+
+    def test_far_prefers_earlier_when_disagree(self):
+        out = p.fuse_with_timetable([p.Arrival("159", 33, "")], self.now, "159", ["20:02"])
+        self.assertAlmostEqual(out[0].eta_min, 27)  # 5분 넘게 다르면 이른 쪽(시간표)
+
+    def test_far_weighted_when_close(self):
+        out = p.fuse_with_timetable([p.Arrival("159", 30, "")], self.now, "159", ["20:02"])
+        self.assertAlmostEqual(out[0].eta_min, 0.3 * 30 + 0.7 * 27)
+
+    def test_near_trusts_realtime(self):
+        out = p.fuse_with_timetable([p.Arrival("159", 3, "")], datetime(2026, 11, 25, 19, 58), "159", ["20:02"])
+        self.assertAlmostEqual(out[0].eta_min, 3)
+
+    def test_schedule_only_when_not_in_realtime(self):
+        out = p.fuse_with_timetable([], datetime(2026, 11, 27, 18, 30), "999", ["18:47", "20:30"], offset_min=2)
+        self.assertEqual([(a.status, a.eta_min) for a in out], [("SCHEDULE", 19)])
+
+
 class Parse(unittest.TestCase):
+    def test_bad_shape_raises(self):
+        with self.assertRaises(bus_api.BadResponse):
+            bus_api.parse_arrivals({"response": "SERVICE ERROR"})
+
     """TAGO items 모양 3가지 — 11-25 실제 응답 [실행]."""
     S = Path(__file__).resolve().parents[1] / "samples"
 

@@ -31,6 +31,15 @@ python3 -m unittest discover -s tests     # 19개 OK
 python3 main.py --mock --once             # 18:41 출발 알림 → 18:51 "혹시 놓치셨나요?" + B안 112번
 ```
 
+## 2-1. 자동 기록 (정확도 데이터)
+```bash
+python3 logger.py      # A·B안 정류장을 1분마다 기록 → logs/arrivals-날짜.csv (06:30~22:30만)
+python3 analyze.py     # 실제 통과 시각(정류장 시간표 후보) + TAGO 예측 오차 표
+```
+- 11-25 실측: TAGO는 버스가 멀리(15분+) 있을 때 5~10분 늦게 예측, 가까우면 정확 [실행]
+- 그래서 `main.py`는 999번 시간표(예측)와 TAGO(측정)를 섞는다 (`planner.fuse_with_timetable`): 멀수록 시간표 비중↑, 5분 넘게 다르면 이른 쪽.
+  999번은 회차지 출발 전엔 실시간에 없어서 시간표만으로 알림 → 출발하면 실시간으로 교체
+
 ## 3. 실제로 돌리기
 1. **버스 API 키**: 공공데이터포털에서 "국토교통부_(TAGO)_버스도착정보", "국토교통부_(TAGO)_버스정류소정보" 활용신청 → 일반 인증키(Decoding). 계정 하나에 키 하나
 2. **텔레그램 봇**: 텔레그램에서 @BotFather → `/newbot` → 토큰. 봇에게 아무 말이나 보낸 뒤 `https://api.telegram.org/bot<토큰>/getUpdates`에서 `chat.id`

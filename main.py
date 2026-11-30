@@ -139,11 +139,16 @@ def run_live():
         """조회 1회. 실패하면 None. 왜: 공공 API는 가끔 응답이 늦거나 끊긴다 → 루프가 죽지 않고 다시 시도."""
         try:
             return bus_api.parse_arrivals(bus_api.fetch_raw(plan["node_id"], key, timeout=10))
-        except (OSError, ValueError) as e:  # 시간 초과·연결 끊김·HTTP 오류·JSON 깨짐
+        except (OSError, ValueError) as e:  # 시간 초과·연결 끊김·HTTP 오류·JSON 깨짐·이상한 모양
             print(f"[{hhmm(datetime.now())}] 조회 실패, 30초 뒤 다시: {type(e).__name__}", flush=True)
+            if isinstance(e, bus_api.BadResponse):  # 무슨 오류였는지 나중에 보려고 원문 저장
+                (HERE / "logs").mkdir(exist_ok=True)
+                with open(HERE / "logs/bad_responses.txt", "a", encoding="utf-8") as f:
+                    f.write(f"{datetime.now().isoformat(timespec='seconds')} {e}\n")
             return None
     target_eta, msg_id, offset = None, None, 0
     memory = {}  # 예측값이 멈춰 있는지 기억 (planner.correct_arrivals)
+    warned_jump = False  # 예측 급변 경고는 한 번만
 
     def on_miss(now, arrivals_a, missed_eta):
         arrivals_b = (fetch(plan_b) or []) if plan_b and plan_b.get("node_id") else []
@@ -189,16 +194,30 @@ def run_live():
                 return
             continue
         arrivals = planner.correct_arrivals(arrivals, now, memory)
+        if plan_a.get("timetable_weekday") and isinstance(plan_a["route_name"], str):
+            arrivals = planner.fuse_with_timetable(arrivals, now, plan_a["route_name"], plan_a["timetable_weekday"],
+                                                   plan_a.get("timetable_offset_min", 0))
         if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
             choice, offset = bot.poll_button(offset)
             if choice != "boarded":
                 on_miss(now, arrivals, target_eta)
             return
         cand = planner.pick_target(arrivals, plan_a["route_name"], plan_a["walk_to_stop_min"])
-        seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" + ("(멈춤)" if x.status == "STALE" else "")
+        seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" + {"STALE": "(멈춤)", "SCHEDULE": "(시간표)"}.get(x.status, "")
                          for x in arrivals) or "도착 예정 없음"
         print(f"[{hhmm(now)}] {plan_a['label']} · 목표 {plan_a['route_name']}번 "
               f"{f'{cand.eta_min:.1f}분 뒤' if cand else '없음'} | 정류장 전체: {seen}", flush=True)
+        jumped = None if msg_id else planner.pick_target(
+            [x for x in arrivals if 0 < x.eta_min <= plan_a["walk_to_stop_min"] and x.status != "SCHEDULE"], plan_a["route_name"], 0)
+        if jumped and not warned_jump:
+            # 왜: 예측이 멈춰 있다 한꺼번에 당겨지면(11-25 154번 15.3분 → 2.2분 [실행]) 알림 시각을 건너뛴다.
+            #     아무 말 없이 놓치게 두지 말고, 이번 차가 어렵다는 것과 대안을 바로 알린다.
+            warned_jump = True
+            j_eta = now + timedelta(minutes=jumped.eta_min)
+            bot.send(f"⚠ 예측이 갑자기 당겨졌어요: {jumped.route}번 {hhmm(j_eta)} 도착 "
+                     f"(걸어서 {plan_a['walk_to_stop_min']}분이라 이번 차는 어려워요)\n"
+                     + miss_message(now, arrive_by, plan_a, plan_b, [], fetch(plan_b) or [] if plan_b else [],
+                                    j_eta, train_of(now, sch)).replace("혹시 놓치셨나요?\n", ""))
         if not cand:  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
             if handle(wait(60), datetime.now(), target_eta):
                 return

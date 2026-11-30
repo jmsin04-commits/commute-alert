@@ -56,9 +56,17 @@ def load_mock(path) -> dict:
         return json.load(f)
 
 
+class BadResponse(ValueError):
+    """예상과 다른 모양의 응답 (11-25 20:18 실제 발생 [실행]: response/body 자리에 문자열)."""
+
+
 def _items(raw: dict) -> list:
-    """items의 3가지 모양(목록 / 객체 1개 / 빈 문자열)을 항상 목록으로."""
-    items = raw.get("response", {}).get("body", {}).get("items") or {}
+    """items의 3가지 모양(목록 / 객체 1개 / 빈 문자열)을 항상 목록으로. 모양이 다르면 BadResponse."""
+    resp = raw.get("response") if isinstance(raw, dict) else None
+    body = resp.get("body") if isinstance(resp, dict) else None
+    if not isinstance(body, dict):
+        raise BadResponse(json.dumps(raw, ensure_ascii=False)[:500])
+    items = body.get("items") or {}
     items = items.get("item", []) if isinstance(items, dict) else []
     return [items] if isinstance(items, dict) else list(items)
 

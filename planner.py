@@ -120,6 +120,43 @@ def next_from_timetable(after: datetime, times: list, offset_min: float = 0):
     return None
 
 
+def realtime_weight(eta_min: float) -> float:
+    """실시간을 얼마나 믿을지. 왜: 11-25 실측에서 TAGO는 멀리선 5~10분 틀리고 가까우면 정확했다 [실행]."""
+    if eta_min >= 15:
+        return 0.3
+    if eta_min >= 5:
+        return 0.7
+    return 1.0
+
+
+def fuse_with_timetable(arrivals: list, now: datetime, route: str, times: list, offset_min: float = 0,
+                        horizon_min: float = 40, match_min: float = 10) -> list:
+    """시간표(예측 모델)와 실시간(측정)을 섞는다 — 센서 융합의 가장 단순한 형태.
+
+    - 시간표 차와 실시간 차가 match_min 안이면 같은 차로 보고 가중 평균.
+      둘이 5분 넘게 다르면 이른 쪽(놓치는 것보다 기다리는 게 낫다).
+    - 실시간에 없는 시간표 차(999번은 회차지 출발 전엔 응답에 없음 [실행])는 status='SCHEDULE'로 추가.
+    """
+    out = [a for a in arrivals if a.route != route]
+    rts = sorted((a for a in arrivals if a.route == route), key=lambda a: a.eta_min)
+    used = set()
+    t = now
+    while times and (t := next_from_timetable(t, times, offset_min)) and (t - now).total_seconds() <= horizon_min * 60:
+        tt = (t - now).total_seconds() / 60
+        near = [i for i, a in enumerate(rts) if i not in used and abs(a.eta_min - tt) <= match_min]
+        if near:
+            i = min(near, key=lambda i: abs(rts[i].eta_min - tt))
+            used.add(i)
+            rt = rts[i].eta_min
+            w = realtime_weight(rt)
+            eta = min(rt, tt) if abs(rt - tt) > 5 and w < 1 else w * rt + (1 - w) * tt
+            out.append(Arrival(route, eta, rts[i].plate, rts[i].status, rts[i].stops_left))
+        else:
+            out.append(Arrival(route, tt, "", "SCHEDULE"))
+    out += [a for i, a in enumerate(rts) if i not in used]
+    return out
+
+
 def pick_target(arrivals: list, route, walk_min: float):
     """걸어가서 탈 수 있는(도착 예정 > 도보 시간) 해당 노선의 가장 빠른 버스.
 
