@@ -52,6 +52,9 @@ def main():
                         rows += 1
                 except (OSError, ValueError) as e:
                     print(f"[{now:%H:%M}] {no} 조회 실패: {type(e).__name__}", flush=True)
+                    if isinstance(e, bus_api.BadResponse):  # 무슨 응답이었는지 남겨 둔다
+                        with open(HERE / "logs/bad_responses.txt", "a", encoding="utf-8") as bf:
+                            bf.write(f"{now.isoformat(timespec='seconds')} {no} {e}\n")
         print(f"[{now:%H:%M}] {rows}건 기록", flush=True)
         time.sleep(max(1, 60 - (datetime.now() - now).total_seconds()))
 
