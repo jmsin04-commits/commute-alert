@@ -120,6 +120,27 @@ def next_from_timetable(after: datetime, times: list, offset_min: float = 0):
     return None
 
 
+# TAGO가 늦게 예측하는 정도(분). 11-25 실측: 남은 15분 이상일 때 5~10분 늦게 [실행] → 기록이 없을 때의 기본값.
+DEFAULT_BIAS = [(15, 999, 5.0)]
+
+
+def apply_bias(arrivals: list, bias: dict = None) -> list:
+    """노선·남은 시간 구간별로 TAGO의 평균 편향을 뺀다 (기록으로 학습, analyze.py → logs/model.json).
+
+    bias: {노선: [[구간 시작, 끝, 평균 오차(+는 늦게 예측)], …]}. 그 노선 기록이 없으면 DEFAULT_BIAS.
+    왜: 시간표가 없는 노선도 '평소 얼마나 틀리는지'로 보정한다. 시간표 차(SCHEDULE)는 손대지 않는다.
+    """
+    out = []
+    for a in arrivals:
+        if a.status == "SCHEDULE":
+            out.append(a)
+            continue
+        rows = (bias or {}).get(a.route) or DEFAULT_BIAS
+        b = next((m for lo, hi, m in rows if lo <= a.eta_min < hi), 0.0)
+        out.append(Arrival(a.route, max(0.0, a.eta_min - b), a.plate, a.status, a.stops_left))
+    return out
+
+
 def realtime_weight(eta_min: float) -> float:
     """실시간을 얼마나 믿을지. 왜: 11-25 실측에서 TAGO는 멀리선 5~10분 틀리고 가까우면 정확했다 [실행]."""
     if eta_min >= 15:

@@ -148,6 +148,19 @@ class Fusion(unittest.TestCase):
         self.assertEqual([(a.status, a.eta_min) for a in out], [("SCHEDULE", 19)])
 
 
+class Bias(unittest.TestCase):
+    def test_default_bias_only_far(self):
+        out = p.apply_bias([p.Arrival("154", 15.3, ""), p.Arrival("154", 4, "")])
+        self.assertEqual([round(a.eta_min, 1) for a in out], [10.3, 4.0])
+
+    def test_learned_bias_per_route(self):
+        out = p.apply_bias([p.Arrival("159", 8, "")], {"159": [[5, 10, 1.5]]})
+        self.assertAlmostEqual(out[0].eta_min, 6.5)
+
+    def test_schedule_untouched(self):
+        self.assertEqual(p.apply_bias([p.Arrival("999", 20, "", "SCHEDULE")])[0].eta_min, 20)
+
+
 class Parse(unittest.TestCase):
     def test_bad_shape_raises(self):
         with self.assertRaises(bus_api.BadResponse):

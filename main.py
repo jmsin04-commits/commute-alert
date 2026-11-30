@@ -37,6 +37,34 @@ def at_today(now: datetime, hm: str) -> datetime:
     return now.replace(hour=h, minute=m, second=0, microsecond=0)
 
 
+def load_model() -> dict:
+    """analyze.py가 기록으로 만든 보정값(logs/model.json): 노선별 편향 + 정류장별 학습 시간표. 없으면 빈 값."""
+    try:
+        with open(HERE / "logs/model.json", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def refine(arrivals: list, plan: dict, now: datetime, memory: dict, model: dict) -> list:
+    """한 정류장 응답을 다듬는다: 멈춘 예측 보정 → 노선별 편향 빼기 → 시간표 있는 노선은 시간표와 섞기.
+
+    시간표 출처: 설정의 공식 시간표(999번) > 기록으로 학습한 정류장 시간표(어느 노선이든).
+    """
+    arrivals = planner.correct_arrivals(arrivals, now, memory)
+    arrivals = planner.apply_bias(arrivals, model.get("bias"))
+    routes = [plan["route_name"]] if isinstance(plan["route_name"], str) else plan["route_name"]
+    learned = model.get("timetable", {}).get(str(plan.get("station_no")), {})
+    for r in routes:
+        if plan.get("timetable_weekday") and isinstance(plan["route_name"], str):
+            times, off = plan["timetable_weekday"], plan.get("timetable_offset_min", 0)
+        else:
+            times, off = learned.get(r), 0
+        if times:
+            arrivals = planner.fuse_with_timetable(arrivals, now, r, times, off)
+    return arrivals
+
+
 def train_of(now: datetime, sch: dict):
     """일정의 기차 출발 시각(있으면). 왜: 도착 목표(10분 전)보다 늦어도 기차는 탈 수 있는지 따로 말해 주려고."""
     return at_today(now, sch["train_at"]) if sch.get("train_at") else None
@@ -147,11 +175,14 @@ def run_live():
                     f.write(f"{datetime.now().isoformat(timespec='seconds')} {e}\n")
             return None
     target_eta, msg_id, offset = None, None, 0
-    memory = {}  # 예측값이 멈춰 있는지 기억 (planner.correct_arrivals)
+    memory, memory_b = {}, {}  # 예측값이 멈춰 있는지 기억 (planner.correct_arrivals), A·B 정류장 따로
+    model = load_model()
+    print(f"보정값: 노선 {len(model.get('bias', {}))}개 편향, "
+          f"정류장 {len(model.get('timetable', {}))}곳 학습 시간표" if model else "보정값 없음 → 기본 편향만", flush=True)
     warned_jump = False  # 예측 급변 경고는 한 번만
 
     def on_miss(now, arrivals_a, missed_eta):
-        arrivals_b = (fetch(plan_b) or []) if plan_b and plan_b.get("node_id") else []
+        arrivals_b = refine(fetch(plan_b) or [], plan_b, now, memory_b, model) if plan_b and plan_b.get("node_id") else []
         bot.send(miss_message(now, arrive_by, plan_a, plan_b, arrivals_a, arrivals_b, missed_eta,
                               train_of(now, sch)))
 
@@ -193,10 +224,7 @@ def run_live():
             if handle(wait(30), datetime.now(), target_eta):
                 return
             continue
-        arrivals = planner.correct_arrivals(arrivals, now, memory)
-        if plan_a.get("timetable_weekday") and isinstance(plan_a["route_name"], str):
-            arrivals = planner.fuse_with_timetable(arrivals, now, plan_a["route_name"], plan_a["timetable_weekday"],
-                                                   plan_a.get("timetable_offset_min", 0))
+        arrivals = refine(arrivals, plan_a, now, memory, model)
         if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
             choice, offset = bot.poll_button(offset)
             if choice != "boarded":
@@ -216,7 +244,8 @@ def run_live():
             j_eta = now + timedelta(minutes=jumped.eta_min)
             bot.send(f"⚠ 예측이 갑자기 당겨졌어요: {jumped.route}번 {hhmm(j_eta)} 도착 "
                      f"(걸어서 {plan_a['walk_to_stop_min']}분이라 이번 차는 어려워요)\n"
-                     + miss_message(now, arrive_by, plan_a, plan_b, [], fetch(plan_b) or [] if plan_b else [],
+                     + miss_message(now, arrive_by, plan_a, plan_b, [],
+                                    refine(fetch(plan_b) or [], plan_b, now, memory_b, model) if plan_b else [],
                                     j_eta, train_of(now, sch)).replace("혹시 놓치셨나요?\n", ""))
         if not cand:  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
             if handle(wait(60), datetime.now(), target_eta):
