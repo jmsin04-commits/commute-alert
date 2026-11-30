@@ -157,6 +157,10 @@ class Bias(unittest.TestCase):
         out = p.apply_bias([p.Arrival("159", 8, "")], {"159": [[5, 10, 1.5]]})
         self.assertAlmostEqual(out[0].eta_min, 6.5)
 
+    def test_early_bias_never_delays(self):
+        out = p.apply_bias([p.Arrival("154", 20, "")], {"154": [[15, 30, -4.3]]})
+        self.assertEqual(out[0].eta_min, 20)
+
     def test_schedule_untouched(self):
         self.assertEqual(p.apply_bias([p.Arrival("999", 20, "", "SCHEDULE")])[0].eta_min, 20)
 

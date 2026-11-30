@@ -136,7 +136,9 @@ def apply_bias(arrivals: list, bias: dict = None) -> list:
             out.append(a)
             continue
         rows = (bias or {}).get(a.route) or DEFAULT_BIAS
-        b = next((m for lo, hi, m in rows if lo <= a.eta_min < hi), 0.0)
+        # 늦게 예측(+)한 만큼만 뺀다. 왜: 일찍 예측(−)은 조금 더 기다릴 뿐이지만, 그걸 '고쳐서' 늦추면 놓친다.
+        #     11-30 기록: 154번 15~30분 구간 −4.3분(일찍), 11-25엔 +10분(늦게) — 방향이 날마다 달랐다 [실행]
+        b = max(0.0, next((m for lo, hi, m in rows if lo <= a.eta_min < hi), 0.0))
         out.append(Arrival(a.route, max(0.0, a.eta_min - b), a.plate, a.status, a.stops_left))
     return out
 
