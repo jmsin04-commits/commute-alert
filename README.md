@@ -8,7 +8,7 @@
 ## 📌 한눈에 보기
 | | |
 |---|---|
-| **되는 것** | 요일마다 자동 실행 · 10분 전 "⏰ 슬슬 준비" → "🔔 지금 출발하세요" · [탔어요]/[놓쳤어요] 버튼 · 놓침 판단과 B안 비교 · 시간표·실시간 융합과 노선별 오차 보정 · 자동 기록기 · 단위 테스트 35개 통과 |
+| **되는 것** | 요일마다 자동 실행 · 10분 전 "⏰ 슬슬 준비" → "🔔 지금 출발하세요" · [탔어요]/[놓쳤어요] 버튼 · 놓침 판단과 B안 비교 · 시간표·실시간 융합과 노선별 오차 보정 · 자동 기록기 · 단위 테스트 44개 통과 · 설정 페이지(정류장 이름 검색) |
 | **실제 시험** | 2026-11-25·11-30 교통대 정류장에서 실제 버스로 알림 수신, 11-30·12-01 자동 기록(버스 32대, 예측 725건) [실행] |
 | **아직 안 되는 것** | 카카오맵 캡처 → AI 경로 등록, 도보 시간 개인화, 환승 계산, 여러 사용자용 서버·웹앱 |
 | **바로 해 보기** | `python3 main.py --mock --once` (키 없이 가짜 데이터로 알림 흐름 확인) |
@@ -21,16 +21,19 @@
 | `planner.py` | 출발 구간 [T−W−5, T−W−1]·알림 시각, 조회 간격(3분/1분/30초), 2분 규칙, 도착 예정이 사라지면 지나감, 999 시간표로 다음 차, 놓친 뒤 A/B 판단 |
 | `bus_api.py` | TAGO 정류소별 도착예정 조회(충주 33020), 응답 → `Arrival(노선, 남은 분, 노선ID, 남은 정류장)` |
 | `telegram_bot.py` | 알림 보내기·고치기, [탔어요]/[놓쳤어요] 버튼, 버튼 확인(롱폴링). `dry_run`이면 화면 출력만 |
-| `main.py` | `--mock --once` 시연 / 실제 루프 |
+| `main.py` | `--mock --once` 시연 / 실제 루프(요일마다 자동 실행) |
+| `setup_page.py` | 설정 페이지(http://localhost:8765): 정류장 이름 검색 → 고르기, 버스·도보·탑승 시간 입력 → `config.json` 저장 |
+| `logger.py` · `analyze.py` | 1분 간격 자동 기록, 실제 통과 시각·노선별 오차 분석 → `logs/model.json` |
+| `backtest.py` | 기록으로 되돌려 시험: "TAGO 그대로" vs "우리 보정"의 놓침·대기 비교 |
 | `config.example.json` | 일정(충주역 19:11 도착 = KTX 19:21 10분 전, 평일)과 A·B안, 999번 평일 시간표 |
 | `samples/` | `real_*` 실제 응답 2개(11-25), `mock_*` 시연용 3개(18:35 출발 전, 18:51 지나간 뒤 A·B) |
 | `tests/test_planner.py` | 출발 구간·조회 간격 경계값·2분 규칙·지나감·A/B 판단 3경우·응답 파싱 |
 
 ## 2. 바로 돌려 보기 (키 없이)
 ```bash
-cd startup/commute-alert
-python3 -m unittest discover -s tests     # 19개 OK
-python3 main.py --mock --once             # 18:41 출발 알림 → 18:51 "혹시 놓치셨나요?" + B안 112번
+git clone https://github.com/jmsin04-commits/commute-alert.git && cd commute-alert
+python3 -m unittest discover -s tests     # 44개 OK
+python3 main.py --mock --once             # 18:41 출발 알림 → "혹시 놓치셨나요?" + 다음 999번 vs B안 112번 비교
 ```
 
 ## 2-1. 자동 기록 (정확도 데이터)
@@ -38,9 +41,9 @@ python3 main.py --mock --once             # 18:41 출발 알림 → 18:51 "혹�
 python3 logger.py      # A·B안 정류장을 1분마다 기록 → logs/arrivals-날짜.csv (06:30~22:30만)
 python3 analyze.py     # 실제 통과 시각(정류장 시간표 후보) + TAGO 예측 오차 표
 python3 backtest.py    # 되돌려 시험: "TAGO 그대로" vs "우리 보정"으로 나갔다면 놓침·대기 (도보 분은 인자로)
-python3 setup_page.py  # 설정 페이지(http://localhost:8765): 한 페이지에서 정류장 검색·버스·도보 시간을 적으면 config.json에 저장
 ```
 - 11-25 실측: TAGO는 버스가 멀리(15분+) 있을 때 5~10분 늦게 예측, 가까우면 정확 [실행]
+- 12-01 되돌려 시험(버스 32대, 도보 5분): TAGO 그대로 놓침 3대(9%) · 평균 대기 3.9분 → 우리 보정 놓침 0대 · 평균 대기 5.0분 [실행]
 - 그래서 `main.py`는 999번 시간표(예측)와 TAGO(측정)를 섞는다 (`planner.fuse_with_timetable`): 멀수록 시간표 비중↑, 5분 넘게 다르면 이른 쪽.
   999번은 회차지 출발 전엔 실시간에 없어서 시간표만으로 알림 → 출발하면 실시간으로 교체
 - **모든 노선으로 일반화**: `analyze.py`가 `logs/model.json`(노선별 TAGO 편향 + 정류장별 학습 시간표)을 저장 → `main.py`가 시작할 때 읽어서
@@ -53,6 +56,7 @@ python3 setup_page.py  # 설정 페이지(http://localhost:8765): 한 페이지�
 ```bash
 read -s -p "TAGO 키: " TAGO_KEY && export TAGO_KEY && echo
 export TG_BOT_TOKEN='...' TG_CHAT_ID='...'
+python3 setup_page.py  # 브라우저에서 http://localhost:8765 → 경로 입력·저장 (끝나면 Ctrl+C)
 python3 main.py        # 999번이 응답에 나타날 때까지 1분마다 확인
 ```
 
