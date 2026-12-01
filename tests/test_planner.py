@@ -223,13 +223,19 @@ class TestSetupPage(unittest.TestCase):
     def setUp(self):
         import setup_page
         self.sp = setup_page
-        self.cur = setup_page.load_current()
-        self.form = setup_page.form_values(self.cur)
+        self.cur = {}
+        plan = {"use": True, "station_name": "한국교통대(체육관)", "station_no": "43076", "routes": "999",
+                "walk": "5", "ride": "11", "after": "", "timetable": "18:47, 08:42"}
+        self.form = {"name": "", "days": ["mon", "fri"], "arrive_by": "19:11", "train_at": "",
+                     "alert_mode": "sound", "A": plan, "B": dict(plan, routes="112, 159")}
 
     def test_roundtrip_keeps_plan(self):
         cfg = self.sp.build_config(self.form, self.cur)
         a = cfg["schedules"][0]["plans"]["A"]
-        self.assertEqual((a["station_no"], a["route_name"], len(a["timetable_weekday"])), ("43076", "999", 20))
+        self.assertEqual((a["station_no"], a["route_name"], a["timetable_weekday"], a["after_bus_min"]),
+                         ("43076", "999", ["08:42", "18:47"], 0))
+        self.assertEqual(cfg["schedules"][0]["plans"]["B"]["route_name"], ["112", "159"])
+        self.assertEqual(self.sp.form_values(cfg)["A"]["routes"], "999")
 
     def test_bad_time_rejected(self):
         self.form["arrive_by"] = "7시"
@@ -237,14 +243,19 @@ class TestSetupPage(unittest.TestCase):
             self.sp.build_config(self.form, self.cur)
 
     def test_new_station_drops_old_timetable(self):
-        self.form["A"].update(station_no="43071", timetable="")
-        a = self.sp.build_config(self.form, self.cur)["schedules"][0]["plans"]["A"]
+        saved = self.sp.build_config(self.form, self.cur)
+        self.form["A"] = dict(self.form["A"], station_no="43071", timetable="")
+        a = self.sp.build_config(self.form, saved)["schedules"][0]["plans"]["A"]
         self.assertNotIn("timetable_weekday", a)
         self.assertNotIn("timetable_offset_min", a)
 
     def test_b_off(self):
         self.form["B"]["use"] = False
         self.assertNotIn("B", self.sp.build_config(self.form, self.cur)["schedules"][0]["plans"])
+
+    def test_empty_start(self):
+        v = self.sp.form_values({})
+        self.assertEqual((v["arrive_by"], v["days"], v["A"]["use"]), ("", [], False))
 
 
 if __name__ == "__main__":

@@ -23,9 +23,14 @@ DAYS = [("mon", "월"), ("tue", "화"), ("wed", "수"), ("thu", "목"), ("fri", 
 
 
 def load_current() -> dict:
-    p = CONFIG if CONFIG.exists() else HERE / "config.example.json"
-    with open(p, encoding="utf-8") as f:
-        return json.load(f)
+    """이 페이지로 저장한 config.json만 불러온다. 없으면 빈 칸으로 시작(데모 예시 값은 채우지 않음)."""
+    if not CONFIG.exists():
+        return {}
+    try:
+        cfg = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except ValueError:
+        return {}
+    return cfg if cfg.get("_saved_by") == "setup_page" else {}
 
 
 def _hm(s: str, field: str, required: bool = True) -> str:
@@ -65,7 +70,7 @@ def build_plan(form: dict, old: dict, name: str) -> dict:
         "route_name": routes[0] if len(routes) == 1 else routes,
         "walk_to_stop_min": _num(form.get("walk"), f"{name} 도보 시간"),
         "ride_min": _num(form.get("ride"), f"{name} 버스 탑승 시간"),
-        "after_bus_min": _num(form.get("after"), f"{name} 내린 뒤 도보 시간"),
+        "after_bus_min": _num(form.get("after") or 0, f"{name} 내린 뒤 도보 시간"),
     })
     plan.setdefault("transfer_margin_min", 1)
     plan.setdefault("rest_min", 0)
@@ -101,6 +106,7 @@ def build_config(form: dict, current: dict) -> dict:
         plans["B"] = build_plan(form["B"], old.get("plans", {}).get("B"), "B안")
     sch["plans"] = plans
     out = {k: v for k, v in current.items() if k != "schedules"}
+    out["_saved_by"] = "setup_page"
     out["schedules"] = [sch] + (current.get("schedules") or [])[1:]
     return out
 
@@ -115,8 +121,8 @@ def form_values(current: dict) -> dict:
         r = p.get("route_name", "")
         return {"use": True, "station_name": p.get("station_name", ""), "station_no": str(p.get("station_no", "")),
                 "routes": ", ".join(r) if isinstance(r, list) else str(r),
-                "walk": p.get("walk_to_stop_min", 5), "ride": p.get("ride_min", 10),
-                "after": p.get("after_bus_min", 0), "timetable": ", ".join(p.get("timetable_weekday", []))}
+                "walk": p.get("walk_to_stop_min", ""), "ride": p.get("ride_min", ""),
+                "after": p.get("after_bus_min", ""), "timetable": ", ".join(p.get("timetable_weekday", []))}
     return {"name": sch.get("name", ""), "days": sch.get("days", []), "arrive_by": sch.get("arrive_by", ""),
             "train_at": sch.get("train_at", ""), "alert_mode": sch.get("alert_mode", "sound"),
             "A": plan(sch.get("plans", {}).get("A")), "B": plan(sch.get("plans", {}).get("B"))}
@@ -137,10 +143,10 @@ button.sub{background:transparent;color:var(--accent)}#msg{margin:16px 0;padding
 <h1>통학 출발 알림 · 설정</h1>
 <p>칸을 채우고 <b>저장</b>을 누르면 <code>config.json</code>에 반영돼요. 다음에 <code>python3 main.py</code>를 켤 때부터 적용돼요.</p>
 <h2>일정</h2>
-<label>이름</label><input id="name" placeholder="하교 → 충주역">
+<label>이름</label><input id="name" placeholder="예: 하교 → 충주역">
 <label>요일</label><div class="days" id="days">__DAYS__</div>
-<div class="row"><div><label>도착 목표 시각</label><input id="arrive_by" placeholder="19:11"></div>
-<div><label>기차 시각 <small>(없으면 비움)</small></label><input id="train_at" placeholder="19:21"></div></div>
+<div class="row"><div><label>도착 목표 시각</label><input id="arrive_by" placeholder="예: 19:11"></div>
+<div><label>기차 시각 <small>(없으면 비움)</small></label><input id="train_at" placeholder="예: 19:21"></div></div>
 <label>알림 방식</label><select id="alert_mode"><option value="sound">보통 (폰 설정대로 소리·진동)</option><option value="silent">무음</option></select>
 __PLAN_A__
 __PLAN_B__
@@ -194,14 +200,14 @@ fill();
 
 PLAN = """<h2>__T__</h2>__USE__<div id="__K___box">
 <label>정류장 이름 <small>카카오맵에 보이는 이름 (일부만 써도 됨)</small></label>
-<div class="row"><input id="__K___name" placeholder="한국교통대(체육관)"><button class="sub" style="flex:0 0 auto" onclick="search('__K__')">검색</button></div>
+<div class="row"><input id="__K___name" placeholder="예: 한국교통대(체육관)"><button class="sub" style="flex:0 0 auto" onclick="search('__K__')">검색</button></div>
 <label>정류장 고르기</label><select id="__K___pick"><option value="">먼저 검색하세요</option></select>
-<label>버스 번호 <small>여러 개면 쉼표로 (예: 112, 159, 급행1)</small></label><input id="__K___routes" placeholder="999">
-<div class="row"><div><label>정류장까지 도보(분)</label><input id="__K___walk" type="number" min="0" value="5"></div>
-<div><label>버스 탑승(분)</label><input id="__K___ride" type="number" min="0" value="10"></div>
-<div><label>내린 뒤 도보(분)</label><input id="__K___after" type="number" min="0" value="0"></div></div>
+<label>버스 번호 <small>여러 개면 쉼표로 (예: 112, 159, 급행1)</small></label><input id="__K___routes" placeholder="예: 999">
+<div class="row"><div><label>정류장까지 도보(분)</label><input id="__K___walk" type="number" min="0" placeholder="5"></div>
+<div><label>버스 탑승(분)</label><input id="__K___ride" type="number" min="0" placeholder="11"></div>
+<div><label>내린 뒤 도보(분)</label><input id="__K___after" type="number" min="0" placeholder="0"></div></div>
 <label>시간표 <small>(선택 · 실시간이 안 나오는 노선이면 정류장 출발 시각을 쉼표로)</small></label>
-<textarea id="__K___timetable" rows="2" placeholder="08:42, 09:05, 09:28"></textarea></div>"""
+<textarea id="__K___timetable" rows="2" placeholder="예: 08:42, 09:05, 09:28"></textarea></div>"""
 
 
 def page(current: dict) -> bytes:
