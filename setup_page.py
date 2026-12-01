@@ -124,14 +124,15 @@ def form_values(current: dict) -> dict:
 
 PAGE = """<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>통학 출발 알림 · 설정</title><style>
-body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;color:#222}
-h1{font-size:22px}h2{font-size:17px;margin:28px 0 8px;border-top:1px solid #ddd;padding-top:16px}
-label{display:block;margin:10px 0 4px;font-weight:600}small{color:#666;font-weight:400}
-input,select,textarea{font:inherit;padding:6px 8px;border:1px solid #bbb;border-radius:6px;width:100%;box-sizing:border-box}
+:root{--bg:#16181d;--fg:#e6e6e6;--sub:#9aa0a6;--line:#33363d;--box:#1f2228;--accent:#5b8def;--ok:#1d3b2a;--err:#4a2323}
+body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;color:var(--fg);background:var(--bg)}
+h1{font-size:22px}h2{font-size:17px;margin:28px 0 8px;border-top:1px solid var(--line);padding-top:16px}
+label{display:block;margin:10px 0 4px;font-weight:600}small{color:var(--sub);font-weight:400}code{color:var(--sub)}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;width:100%;box-sizing:border-box;background:var(--box);color:var(--fg);color-scheme:dark}
 .row{display:flex;gap:8px}.row>*{flex:1}.days label{display:inline-block;font-weight:400;margin-right:10px}
-.days input{width:auto}button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer}
-button.sub{background:#fff;color:#2563eb}#msg{margin:16px 0;padding:10px;border-radius:6px;display:none}
-.ok{background:#e7f6ec;display:block!important}.err{background:#fdecea;display:block!important}
+.days input{width:auto}button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.sub{background:transparent;color:var(--accent)}#msg{margin:16px 0;padding:10px;border-radius:6px;display:none}
+.ok{background:var(--ok);display:block!important}.err{background:var(--err);display:block!important}
 </style></head><body>
 <h1>통학 출발 알림 · 설정</h1>
 <p>칸을 채우고 <b>저장</b>을 누르면 <code>config.json</code>에 반영돼요. 다음에 <code>python3 main.py</code>를 켤 때부터 적용돼요.</p>
