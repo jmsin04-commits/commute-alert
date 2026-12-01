@@ -37,6 +37,7 @@ python3 main.py --mock --once             # 18:41 출발 알림 → 18:51 "혹�
 ```bash
 python3 logger.py      # A·B안 정류장을 1분마다 기록 → logs/arrivals-날짜.csv (06:30~22:30만)
 python3 analyze.py     # 실제 통과 시각(정류장 시간표 후보) + TAGO 예측 오차 표
+python3 backtest.py    # 되돌려 시험: "TAGO 그대로" vs "우리 보정"으로 나갔다면 놓침·대기 (도보 분은 인자로)
 ```
 - 11-25 실측: TAGO는 버스가 멀리(15분+) 있을 때 5~10분 늦게 예측, 가까우면 정확 [실행]
 - 그래서 `main.py`는 999번 시간표(예측)와 TAGO(측정)를 섞는다 (`planner.fuse_with_timetable`): 멀수록 시간표 비중↑, 5분 넘게 다르면 이른 쪽.
