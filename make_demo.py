@@ -57,10 +57,40 @@ window.fetch = async (url, opt) => {
 </script>"""
 
 
+SETUP_SHIM = """<div style="margin:-24px -16px 12px;padding:10px 16px;background:#24324d;font-size:13px">
+<b>시연 모드</b> · 정류장 검색은 12-01에 실제로 받은 결과로 재생, 저장은 되지 않음</div>
+<script>
+const STOPS = [{nodeid: 'CHB272043071', nodeno: '43071', nodenm: '한국교통대(체육관건너편)'},
+  {nodeid: 'CHB272043076', nodeno: '43076', nodenm: '한국교통대(체육관)'},
+  {nodeid: 'CHB272054021', nodeno: '54021', nodenm: '충주체육관(구.종합운동장)'}];
+const norm = x => x.replace(/\\s/g, '');
+window.fetch = async (url, opt) => {
+  const json = o => ({json: async () => o});
+  if (url.startsWith('/search')) { const q = norm(decodeURIComponent(url.split('q=')[1] || ''));
+    return json({items: STOPS.filter(c => norm(c.nodenm).includes(q))}); }
+  if (url === '/save') { const b = JSON.parse(opt.body);
+    if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(b.arrive_by)) return json({ok: false, error: '도착 목표 시각: 19:11처럼 시:분으로 적어 주세요'});
+    if (!b.days.length) return json({ok: false, error: '요일을 하나 이상 골라 주세요'});
+    if (!b.A.station_no) return json({ok: false, error: 'A안: 정류장을 검색해서 하나 골라 주세요'});
+    return json({ok: true, path: 'config.json (시연 모드라 실제로는 저장하지 않았어요)'}); }
+  return json({});
+};
+</script>"""
+
+
+def build_setup() -> str:
+    import setup_page
+    html = setup_page.page({}).decode("utf-8")
+    html = html.replace('<a href="/"', '<a href="index.html"', 1)
+    html = html.replace("<body>", "<body>\n" + SETUP_SHIM, 1)
+    html = html.replace(" · python3 web.py를 다시 켜면 적용돼요'", "'")
+    return html
+
+
 def build() -> str:
     html = web.DASH
     html = html.replace('<a href="/setup">설정</a>',
-                        '<a href="https://github.com/jmsin04-commits/commute-alert">코드 보기</a>')
+                        '<span><a href="setup.html">설정</a> · <a href="https://github.com/jmsin04-commits/commute-alert">코드</a></span>')
     html = html.replace("<header>", SHIM + "\n<header>", 1)
     html = html.replace("refresh(); setInterval(refresh, 3000);", "refresh(); setInterval(refresh, 1000); demo.start();")
     return html
@@ -70,4 +100,5 @@ if __name__ == "__main__":
     out = HERE / "docs/index.html"
     out.parent.mkdir(exist_ok=True)
     out.write_text(build(), encoding="utf-8")
-    print("만듦:", out)
+    (out.parent / "setup.html").write_text(build_setup(), encoding="utf-8")
+    print("만듦:", out, out.parent / "setup.html")

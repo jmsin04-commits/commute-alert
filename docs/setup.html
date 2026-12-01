@@ -1,0 +1,108 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>통학 출발 알림 · 설정</title><style>
+:root{--bg:#16181d;--fg:#e6e6e6;--sub:#9aa0a6;--line:#33363d;--box:#1f2228;--accent:#5b8def;--ok:#1d3b2a;--err:#4a2323}
+body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;color:var(--fg);background:var(--bg)}
+h1{font-size:22px}h2{font-size:17px;margin:28px 0 8px;border-top:1px solid var(--line);padding-top:16px}
+label{display:block;margin:10px 0 4px;font-weight:600}small{color:var(--sub);font-weight:400}code{color:var(--sub)}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;width:100%;box-sizing:border-box;background:var(--box);color:var(--fg);color-scheme:dark}
+.row{display:flex;gap:8px}.row>*{flex:1}.days label{display:inline-block;font-weight:400;margin-right:10px}
+.days input{width:auto}button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.sub{background:transparent;color:var(--accent)}#msg{margin:16px 0;padding:10px;border-radius:6px;display:none}
+.ok{background:var(--ok);display:block!important}.err{background:var(--err);display:block!important}
+</style></head><body>
+<div style="margin:-24px -16px 12px;padding:10px 16px;background:#24324d;font-size:13px">
+<b>시연 모드</b> · 정류장 검색은 12-01에 실제로 받은 결과로 재생, 저장은 되지 않음</div>
+<script>
+const STOPS = [{nodeid: 'CHB272043071', nodeno: '43071', nodenm: '한국교통대(체육관건너편)'},
+  {nodeid: 'CHB272043076', nodeno: '43076', nodenm: '한국교통대(체육관)'},
+  {nodeid: 'CHB272054021', nodeno: '54021', nodenm: '충주체육관(구.종합운동장)'}];
+const norm = x => x.replace(/\s/g, '');
+window.fetch = async (url, opt) => {
+  const json = o => ({json: async () => o});
+  if (url.startsWith('/search')) { const q = norm(decodeURIComponent(url.split('q=')[1] || ''));
+    return json({items: STOPS.filter(c => norm(c.nodenm).includes(q))}); }
+  if (url === '/save') { const b = JSON.parse(opt.body);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.arrive_by)) return json({ok: false, error: '도착 목표 시각: 19:11처럼 시:분으로 적어 주세요'});
+    if (!b.days.length) return json({ok: false, error: '요일을 하나 이상 골라 주세요'});
+    if (!b.A.station_no) return json({ok: false, error: 'A안: 정류장을 검색해서 하나 골라 주세요'});
+    return json({ok: true, path: 'config.json (시연 모드라 실제로는 저장하지 않았어요)'}); }
+  return json({});
+};
+</script>
+<p><a href="index.html" style="color:var(--accent);text-decoration:none">← 지금 상태</a></p>
+<h1>통학 출발 알림 · 설정</h1>
+<p>칸을 채우고 <b>저장</b>을 누르면 <code>config.json</code>에 반영돼요. 터미널에서 <code>python3 web.py</code>를 다시 켜면 적용돼요.</p>
+<h2>일정</h2>
+<div class="row"><div><label>이름</label><input id="name" placeholder="예: 하교 → 충주역"></div>
+<div><label>도착지 이름 <small>알림 문구에 쓰임</small></label><input id="destination" placeholder="예: 충주역"></div></div>
+<label>요일</label><div class="days" id="days"><label><input type="checkbox" value="mon"> 월</label><label><input type="checkbox" value="tue"> 화</label><label><input type="checkbox" value="wed"> 수</label><label><input type="checkbox" value="thu"> 목</label><label><input type="checkbox" value="fri"> 금</label><label><input type="checkbox" value="sat"> 토</label><label><input type="checkbox" value="sun"> 일</label></div>
+<div class="row"><div><label>도착 목표 시각</label><input id="arrive_by" placeholder="예: 19:11"></div>
+<div><label>기차 시각 <small>(없으면 비움)</small></label><input id="train_at" placeholder="예: 19:21"></div></div>
+<label>알림 방식</label><select id="alert_mode"><option value="sound">보통 (폰 설정대로 소리·진동)</option><option value="silent">무음</option></select>
+<h2>A안 (평소 타는 길)</h2><div id="A_box">
+<label>정류장 이름 <small>카카오맵에 보이는 이름 (일부만 써도 됨)</small></label>
+<div class="row"><input id="A_name" placeholder="예: 한국교통대(체육관)"><button class="sub" style="flex:0 0 auto" onclick="search('A')">검색</button></div>
+<label>정류장 고르기</label><select id="A_pick"><option value="">먼저 검색하세요</option></select>
+<label>버스 번호 <small>여러 개면 쉼표로 (예: 112, 159, 급행1)</small></label><input id="A_routes" placeholder="예: 999">
+<div class="row"><div><label>정류장까지 도보(분)</label><input id="A_walk" type="number" min="0" placeholder="5"></div>
+<div><label>버스 탑승(분)</label><input id="A_ride" type="number" min="0" placeholder="11"></div>
+<div><label>내린 뒤 도보(분)</label><input id="A_after" type="number" min="0" placeholder="0"></div></div>
+<label>시간표 <small>(선택 · 실시간이 안 나오는 노선이면 정류장 출발 시각을 쉼표로)</small></label>
+<textarea id="A_timetable" rows="2" placeholder="예: 08:42, 09:05, 09:28"></textarea></div>
+<h2>B안 (놓쳤을 때 대안)</h2><label style="font-weight:400"><input type="checkbox" id="B_use" style="width:auto" onchange="toggleB()"> B안 사용</label><div id="B_box">
+<label>정류장 이름 <small>카카오맵에 보이는 이름 (일부만 써도 됨)</small></label>
+<div class="row"><input id="B_name" placeholder="예: 한국교통대(체육관)"><button class="sub" style="flex:0 0 auto" onclick="search('B')">검색</button></div>
+<label>정류장 고르기</label><select id="B_pick"><option value="">먼저 검색하세요</option></select>
+<label>버스 번호 <small>여러 개면 쉼표로 (예: 112, 159, 급행1)</small></label><input id="B_routes" placeholder="예: 999">
+<div class="row"><div><label>정류장까지 도보(분)</label><input id="B_walk" type="number" min="0" placeholder="5"></div>
+<div><label>버스 탑승(분)</label><input id="B_ride" type="number" min="0" placeholder="11"></div>
+<div><label>내린 뒤 도보(분)</label><input id="B_after" type="number" min="0" placeholder="0"></div></div>
+<label>시간표 <small>(선택 · 실시간이 안 나오는 노선이면 정류장 출발 시각을 쉼표로)</small></label>
+<textarea id="B_timetable" rows="2" placeholder="예: 08:42, 09:05, 09:28"></textarea></div>
+<div id="msg"></div>
+<p><button onclick="save()">저장</button></p>
+<script>
+const init = {"name": "", "destination": "", "days": [], "arrive_by": "", "train_at": "", "alert_mode": "sound", "A": {"use": false}, "B": {"use": false}};
+const $ = id => document.getElementById(id);
+function fill(){
+  $('name').value = init.name; $('destination').value = init.destination || ''; $('arrive_by').value = init.arrive_by; $('train_at').value = init.train_at;
+  $('alert_mode').value = init.alert_mode;
+  document.querySelectorAll('#days input').forEach(c => c.checked = init.days.includes(c.value));
+  for (const k of ['A','B']) { const p = init[k];
+    if (k === 'B') { $('B_use').checked = !!p.use; toggleB(); }
+    if (!p.use) continue;
+    $(k+'_name').value = p.station_name || ''; $(k+'_routes').value = p.routes; $(k+'_walk').value = p.walk;
+    $(k+'_ride').value = p.ride; $(k+'_after').value = p.after; $(k+'_timetable').value = p.timetable;
+    const s = $(k+'_pick'); s.innerHTML = '';
+    const o = document.createElement('option'); o.value = p.station_no;
+    o.textContent = (p.station_name ? p.station_name + ' · ' : '') + p.station_no + ' (지금 설정)'; s.appendChild(o);
+  }
+}
+function toggleB(){ $('B_box').style.display = $('B_use').checked ? '' : 'none'; }
+async function search(k){
+  const q = $(k+'_name').value.trim(); const s = $(k+'_pick');
+  if (!q) { show('정류장 이름을 적어 주세요', false); return; }
+  s.innerHTML = '<option value="">검색 중…</option>';
+  const r = await (await fetch('/search?q=' + encodeURIComponent(q))).json();
+  s.innerHTML = '';
+  if (r.error) { show(r.error, false); s.innerHTML = '<option value="">(검색 실패)</option>'; return; }
+  if (!r.items.length) { s.innerHTML = '<option value="">결과 없음 · 다른 이름으로</option>'; return; }
+  for (const c of r.items) { const o = document.createElement('option'); o.value = c.nodeno;
+    o.dataset.name = c.nodenm; o.textContent = c.nodenm + ' · ' + c.nodeno; s.appendChild(o); }
+  show(r.items.length > 1 ? '후보가 ' + r.items.length + '곳이에요. 카카오맵의 정류장 번호와 같은 곳을 골라 주세요 (건너편 주의)' : '정류장을 찾았어요', true);
+}
+function plan(k){ const s = $(k+'_pick'); const o = s.options[s.selectedIndex];
+  return { use: k === 'A' || $('B_use').checked, station_no: s.value,
+    station_name: o && o.dataset.name ? o.dataset.name : (init[k].station_name || $(k+'_name').value.trim()),
+    routes: $(k+'_routes').value, walk: $(k+'_walk').value, ride: $(k+'_ride').value,
+    after: $(k+'_after').value, timetable: $(k+'_timetable').value }; }
+function show(t, ok){ const m = $('msg'); m.textContent = t; m.className = ok ? 'ok' : 'err'; }
+async function save(){
+  const body = { name: $('name').value, destination: $('destination').value, arrive_by: $('arrive_by').value, train_at: $('train_at').value,
+    alert_mode: $('alert_mode').value, days: [...document.querySelectorAll('#days input:checked')].map(c => c.value),
+    A: plan('A'), B: plan('B') };
+  const r = await (await fetch('/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json();
+  show(r.ok ? '저장했어요 → ' + r.path + '' : r.error, r.ok);
+}
+fill();
+</script></body></html>
