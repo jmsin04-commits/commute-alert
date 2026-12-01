@@ -92,6 +92,7 @@ def build_config(form: dict, current: dict) -> dict:
     sch = {k: v for k, v in old.items() if k != "plans"}
     sch.update({
         "name": form.get("name") or "내 통학",
+        "destination": (form.get("destination") or "").strip() or "도착지",
         "days": days,
         "arrive_by": _hm(form.get("arrive_by"), "도착 목표 시각"),
         "alert_mode": "silent" if form.get("alert_mode") == "silent" else "sound",
@@ -123,7 +124,7 @@ def form_values(current: dict) -> dict:
                 "routes": ", ".join(r) if isinstance(r, list) else str(r),
                 "walk": p.get("walk_to_stop_min", ""), "ride": p.get("ride_min", ""),
                 "after": p.get("after_bus_min", ""), "timetable": ", ".join(p.get("timetable_weekday", []))}
-    return {"name": sch.get("name", ""), "days": sch.get("days", []), "arrive_by": sch.get("arrive_by", ""),
+    return {"name": sch.get("name", ""), "destination": sch.get("destination", ""), "days": sch.get("days", []), "arrive_by": sch.get("arrive_by", ""),
             "train_at": sch.get("train_at", ""), "alert_mode": sch.get("alert_mode", "sound"),
             "A": plan(sch.get("plans", {}).get("A")), "B": plan(sch.get("plans", {}).get("B"))}
 
@@ -144,7 +145,8 @@ button.sub{background:transparent;color:var(--accent)}#msg{margin:16px 0;padding
 <h1>통학 출발 알림 · 설정</h1>
 <p>칸을 채우고 <b>저장</b>을 누르면 <code>config.json</code>에 반영돼요. 터미널에서 <code>python3 web.py</code>를 다시 켜면 적용돼요.</p>
 <h2>일정</h2>
-<label>이름</label><input id="name" placeholder="예: 하교 → 충주역">
+<div class="row"><div><label>이름</label><input id="name" placeholder="예: 하교 → 충주역"></div>
+<div><label>도착지 이름 <small>알림 문구에 쓰임</small></label><input id="destination" placeholder="예: 충주역"></div></div>
 <label>요일</label><div class="days" id="days">__DAYS__</div>
 <div class="row"><div><label>도착 목표 시각</label><input id="arrive_by" placeholder="예: 19:11"></div>
 <div><label>기차 시각 <small>(없으면 비움)</small></label><input id="train_at" placeholder="예: 19:21"></div></div>
@@ -157,7 +159,7 @@ __PLAN_B__
 const init = __INIT__;
 const $ = id => document.getElementById(id);
 function fill(){
-  $('name').value = init.name; $('arrive_by').value = init.arrive_by; $('train_at').value = init.train_at;
+  $('name').value = init.name; $('destination').value = init.destination || ''; $('arrive_by').value = init.arrive_by; $('train_at').value = init.train_at;
   $('alert_mode').value = init.alert_mode;
   document.querySelectorAll('#days input').forEach(c => c.checked = init.days.includes(c.value));
   for (const k of ['A','B']) { const p = init[k];
@@ -190,7 +192,7 @@ function plan(k){ const s = $(k+'_pick'); const o = s.options[s.selectedIndex];
     after: $(k+'_after').value, timetable: $(k+'_timetable').value }; }
 function show(t, ok){ const m = $('msg'); m.textContent = t; m.className = ok ? 'ok' : 'err'; }
 async function save(){
-  const body = { name: $('name').value, arrive_by: $('arrive_by').value, train_at: $('train_at').value,
+  const body = { name: $('name').value, destination: $('destination').value, arrive_by: $('arrive_by').value, train_at: $('train_at').value,
     alert_mode: $('alert_mode').value, days: [...document.querySelectorAll('#days input:checked')].map(c => c.value),
     A: plan('A'), B: plan('B') };
   const r = await (await fetch('/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json();

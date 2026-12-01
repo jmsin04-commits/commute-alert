@@ -19,12 +19,19 @@ HERE = Path(__file__).parent
 
 
 def load_config() -> dict:
-    """config.json이 없으면 예시 파일. 왜: 처음 받은 사람도 바로 --mock을 돌릴 수 있게."""
+    """config.json이 없으면 예시 파일. 왜: 처음 받은 사람도 바로 --mock을 돌릴 수 있게.
+
+    일정의 도착지 이름(destination)을 각 안에 붙여 둔다 → 알림 문구가 "충주역"에 고정되지 않게.
+    """
     p = HERE / "config.json"
     if not p.exists():
         p = HERE / "config.example.json"
     with open(p, encoding="utf-8") as f:
-        return json.load(f)
+        cfg = json.load(f)
+    for sch in cfg.get("schedules", []):
+        for plan in sch.get("plans", {}).values():
+            plan.setdefault("dest", sch.get("destination") or "도착지")
+    return cfg
 
 
 def hhmm(t: datetime) -> str:
@@ -75,7 +82,7 @@ def departure_text(plan: dict, bus, bus_eta: datetime, notify_at: datetime, arri
     """기획서 화면 구성 1줄(지금 할 행동) + 근거 2줄."""
     return (f"🔔 {hhmm(notify_at)} 지금 출발하세요\n"
             f"{plan['label']} · {bus.route}번 {hhmm(bus_eta)} 도착 예정\n"
-            f"충주역 {hhmm(arrive_at)} 도착 예상")
+            f"{plan.get('dest', '도착지')} {hhmm(arrive_at)} 도착 예상")
 
 
 def next_a(now: datetime, plan_a: dict, arrivals_a: list, missed_eta: datetime):
@@ -100,11 +107,13 @@ def miss_message(now: datetime, arrive_by: datetime, plan_a: dict, plan_b: dict,
     b_arr = planner.arrival_at_destination(b_eta, plan_b) if b else None
 
     lines = ["혹시 놓치셨나요?"]
-    lines.append(f"다음 {plan_a['route_name']}번 {hhmm(a_eta)} ({src}) → 충주역 {hhmm(a_arr)}" if a_eta
+    dest = plan_a.get("dest", "도착지")
+    lines.append(f"다음 {plan_a['route_name']}번 {hhmm(a_eta)} ({src}) → {dest} {hhmm(a_arr)}" if a_eta
                  else f"오늘 {plan_a['route_name']}번은 더 없어요")
     if b:
         leave = b_eta - timedelta(minutes=plan_b["walk_to_stop_min"] + 1)
-        lines.append(f"B안 {b.route}번 {hhmm(b_eta)} (농협 건너편, {hhmm(leave)}까지 출발) → 충주역 {hhmm(b_arr)}")
+        b_stop = plan_b.get("station_name") or plan_b["label"].split("·")[-1].strip()
+        lines.append(f"B안 {b.route}번 {hhmm(b_eta)} ({b_stop}, {hhmm(leave)}까지 출발) → {dest} {hhmm(b_arr)}")
     if a_arr is None and b_arr is None:
         lines.append("탈 수 있는 버스가 없어요 · 택시를 고려하세요")
         return "\n".join(lines)

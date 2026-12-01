@@ -4,6 +4,7 @@
     {
       "name": "하교 → 충주역 (19:21 KTX 판교행)",
       "days": ["mon", "tue", "wed", "thu", "fri"],
+      "destination": "충주역",
       "arrive_by": "19:11",
       "train_at": "19:21",
       "_arrive_by": "KTX 19:21 출발 10분 전 충주역 도착",

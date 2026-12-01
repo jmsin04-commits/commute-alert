@@ -286,5 +286,23 @@ class TestWebState(unittest.TestCase):
             self.ws.push_command("rm")
 
 
+class TestDestinationText(unittest.TestCase):
+    def test_dest_and_b_stop_from_config(self):
+        import main
+        import planner as pl
+        from datetime import datetime, timedelta
+        now = datetime(2026, 12, 2, 8, 0)
+        a = {"label": "A안 · 정문", "route_name": "100", "walk_to_stop_min": 3, "ride_min": 10, "after_bus_min": 2,
+             "transfer_margin_min": 1, "rest_min": 0, "dest": "시청", "timetable_weekday": ["08:30"]}
+        b = {"label": "B안 · 후문", "station_name": "후문", "route_name": "200", "walk_to_stop_min": 5, "ride_min": 8,
+             "after_bus_min": 2, "transfer_margin_min": 1, "rest_min": 0, "dest": "시청"}
+        arr_b = [pl.Arrival("200", 12, "")]
+        msg = main.miss_message(now, now + timedelta(hours=1), a, b, [], arr_b, now)
+        self.assertIn("→ 시청", msg)
+        self.assertIn("(후문,", msg)
+        self.assertNotIn("충주역", msg)
+        self.assertNotIn("농협", msg)
+
+
 if __name__ == "__main__":
     unittest.main()
