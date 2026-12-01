@@ -201,5 +201,23 @@ class Parse(unittest.TestCase):
         self.assertEqual(bus_api.parse_arrivals(raw)[0].route, "999")
 
 
+class TestChooseStation(unittest.TestCase):
+    C = [{"nodeid": "A", "nodeno": "1", "nodenm": "한국교통대체육관"},
+         {"nodeid": "B", "nodeno": "2", "nodenm": "농협"},
+         {"nodeid": "C", "nodeno": "3", "nodenm": "농협"}]
+
+    def test_exact_unique(self):
+        self.assertEqual(bus_api.choose_station(self.C, "한국교통대 체육관")["nodeid"], "A")
+
+    def test_partial_unique(self):
+        self.assertEqual(bus_api.choose_station(self.C, "체육관")["nodeid"], "A")
+
+    def test_same_name_both_sides_is_ambiguous(self):
+        self.assertIsNone(bus_api.choose_station(self.C, "농협"))
+
+    def test_none(self):
+        self.assertIsNone(bus_api.choose_station(self.C, "충주역"))
+
+
 if __name__ == "__main__":
     unittest.main()

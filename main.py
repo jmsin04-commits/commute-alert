@@ -157,10 +157,11 @@ def run_live(args_now: bool = False):
         raise SystemExit("환경변수 TAGO_KEY, TG_BOT_TOKEN, TG_CHAT_ID를 먼저 설정하세요 (README 3절)")
     sch = load_config()["schedules"][0]
     plan_a, plan_b = sch["plans"]["A"], sch["plans"].get("B")
-    for plan in (plan_a, plan_b):  # 정류장 번호만 있으면 ID를 알아서 찾는다
-        if plan and plan.get("station_no") and not plan.get("node_id"):
-            plan["node_id"] = bus_api.node_id_from_no(plan["station_no"], key)
-            print(f"{plan['label']}: 정류장 {plan['station_no']} → {plan['node_id']}", flush=True)
+    for plan in (plan_a, plan_b):  # 정류장 번호나 이름만 있으면 ID를 알아서 찾는다
+        if plan and not plan.get("node_id"):
+            bus_api.resolve_plan(plan, key)
+            if plan.get("node_id"):
+                print(f"{plan['label']}: 정류장 {plan.get('station_name') or ''} {plan['station_no']} → {plan['node_id']}", flush=True)
     bot = Bot(token, chat)
     print(f"텔레그램 봇 확인: @{bot.check()}", flush=True)
     bot.silent = sch.get("alert_mode") == "silent"

@@ -28,8 +28,9 @@ def main():
     plans = load_config()["schedules"][0]["plans"].values()
     stops = {}
     for p in plans:
-        if p.get("station_no"):
-            stops[p["station_no"]] = p.get("node_id") or bus_api.node_id_from_no(p["station_no"], key)
+        bus_api.resolve_plan(p, key)  # 번호 또는 이름 → 정류소 ID
+        if p.get("node_id"):
+            stops[p["station_no"]] = p["node_id"]
     print("기록할 정류장:", stops, flush=True)
     (HERE / "logs").mkdir(exist_ok=True)
     while True:
