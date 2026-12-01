@@ -165,6 +165,21 @@ class Bias(unittest.TestCase):
         self.assertEqual(p.apply_bias([p.Arrival("999", 20, "", "SCHEDULE")])[0].eta_min, 20)
 
 
+class Schedule(unittest.TestCase):
+    """요일 반복: 2026-12-01은 화요일."""
+    def test_today_before_window(self):
+        st, en = p.next_session(datetime(2026, 12, 1, 15, 0), ["mon", "tue"], "19:11")
+        self.assertEqual((st, en), (datetime(2026, 12, 1, 18, 11), datetime(2026, 12, 1, 19, 41)))
+
+    def test_inside_window_is_current(self):
+        st, _ = p.next_session(datetime(2026, 12, 1, 18, 30), ["tue"], "19:11")
+        self.assertEqual(st, datetime(2026, 12, 1, 18, 11))
+
+    def test_skips_to_next_allowed_day(self):
+        st, _ = p.next_session(datetime(2026, 12, 4, 20, 0), ["mon", "tue", "wed", "thu", "fri"], "19:11")  # 금 저녁 → 월
+        self.assertEqual(st, datetime(2026, 12, 7, 18, 11))
+
+
 class Parse(unittest.TestCase):
     def test_bad_shape_raises(self):
         with self.assertRaises(bus_api.BadResponse):

@@ -147,7 +147,7 @@ def run_mock_once():
     print("mock 1회 완료")
 
 
-def run_live():
+def run_live(args_now: bool = False):
     """실제 루프(첫 버전): A안 출발 알림 → 지나감·버튼 처리 → 놓치면 B안 비교.
 
     왜 B안은 놓친 뒤에만 조회?  기획서 규칙: 평소에는 API 호출을 늘리지 않는다.
@@ -163,7 +163,9 @@ def run_live():
             print(f"{plan['label']}: 정류장 {plan['station_no']} → {plan['node_id']}", flush=True)
     bot = Bot(token, chat)
     print(f"텔레그램 봇 확인: @{bot.check()}", flush=True)
-    arrive_by = at_today(datetime.now(), sch["arrive_by"])
+    bot.silent = sch.get("alert_mode") == "silent"
+    print(f"알림 방식: {'무음' if bot.silent else '소리(폰 설정대로)'}", flush=True)
+
     def fetch(plan):
         """조회 1회. 실패하면 None. 왜: 공공 API는 가끔 응답이 늦거나 끊긴다 → 루프가 죽지 않고 다시 시도."""
         try:
@@ -175,100 +177,132 @@ def run_live():
                 with open(HERE / "logs/bad_responses.txt", "a", encoding="utf-8") as f:
                     f.write(f"{datetime.now().isoformat(timespec='seconds')} {e}\n")
             return None
-    target_eta, msg_id, offset = None, None, 0
-    memory, memory_b = {}, {}  # 예측값이 멈춰 있는지 기억 (planner.correct_arrivals), A·B 정류장 따로
-    model = load_model()
-    print(f"보정값: 노선 {len(model.get('bias', {}))}개 편향, "
-          f"정류장 {len(model.get('timetable', {}))}곳 학습 시간표" if model else "보정값 없음 → 기본 편향만", flush=True)
-    warned_jump = False  # 예측 급변 경고는 한 번만
+    offset = 0
 
-    def on_miss(now, arrivals_a, missed_eta):
-        arrivals_b = refine(fetch(plan_b) or [], plan_b, now, memory_b, model) if plan_b and plan_b.get("node_id") else []
-        bot.send(miss_message(now, arrive_by, plan_a, plan_b, arrivals_a, arrivals_b, missed_eta,
-                              train_of(now, sch)))
-
-    def wait(sec):
-        """sec초 기다리며, 알림을 보낸 뒤라면 그동안 버튼을 계속 확인(롱폴링). 반환: 눌린 값 또는 None.
-
-        왜: 조회 간격(최대 3분) 동안 버튼을 안 보면 [놓쳤어요]에 몇 분 뒤에야 반응한다.
-        """
+    def run_session(sess_end):
+        """하루치 조회 한 번: 준비 알림 → 출발 알림 → 지나감·버튼 처리 → 놓치면 B안. sess_end가 지나면 접는다."""
         nonlocal offset
-        end = time.time() + sec
-        while (left := end - time.time()) > 0:
-            if msg_id is None:
-                time.sleep(left)
-                return None
-            try:
-                choice, offset = bot.poll_button(offset, timeout=int(min(25, max(1, left))))
-            except OSError:  # 텔레그램 응답 지연 → 잠깐 쉬고 계속
-                time.sleep(min(5, left))
+        arrive_by = at_today(datetime.now(), sch["arrive_by"])
+        prepared = False  # 10분 전 "슬슬 준비" 알림은 한 번만
+        target_eta, msg_id = None, None
+        memory, memory_b = {}, {}  # 예측값이 멈춰 있는지 기억 (planner.correct_arrivals), A·B 정류장 따로
+        model = load_model()
+        print(f"보정값: 노선 {len(model.get('bias', {}))}개 편향, "
+              f"정류장 {len(model.get('timetable', {}))}곳 학습 시간표" if model else "보정값 없음 → 기본 편향만", flush=True)
+        warned_jump = False  # 예측 급변 경고는 한 번만
+
+        def on_miss(now, arrivals_a, missed_eta):
+            arrivals_b = refine(fetch(plan_b) or [], plan_b, now, memory_b, model) if plan_b and plan_b.get("node_id") else []
+            bot.send(miss_message(now, arrive_by, plan_a, plan_b, arrivals_a, arrivals_b, missed_eta,
+                                  train_of(now, sch)))
+
+        def wait(sec):
+            """sec초 기다리며, 알림을 보낸 뒤라면 그동안 버튼을 계속 확인(롱폴링). 반환: 눌린 값 또는 None.
+
+            왜: 조회 간격(최대 3분) 동안 버튼을 안 보면 [놓쳤어요]에 몇 분 뒤에야 반응한다.
+            """
+            nonlocal offset
+            end = time.time() + sec
+            while (left := end - time.time()) > 0:
+                if msg_id is None:
+                    time.sleep(left)
+                    return None
+                try:
+                    choice, offset = bot.poll_button(offset, timeout=int(min(25, max(1, left))))
+                except OSError:  # 텔레그램 응답 지연 → 잠깐 쉬고 계속
+                    time.sleep(min(5, left))
+                    continue
+                if choice:
+                    return choice
+            return None
+
+        def handle(choice, now, missed_eta):
+            """버튼 처리. 반환 True면 루프 종료."""
+            if choice == "boarded":
+                print(f"[{hhmm(now)}] [탔어요] → 종료", flush=True)
+                return True
+            if choice == "missed":
+                print(f"[{hhmm(now)}] [놓쳤어요] → 재계산 안내", flush=True)
+                on_miss(now, [], missed_eta)  # 그 차는 놓쳤으니 A안 다음 차는 시간표로
+                return True
+            return False
+
+        while True:
+            now = datetime.now()
+            if now > sess_end:
+                print(f"[{hhmm(now)}] 오늘 조회 시간이 끝났어요 → 다음 일정까지 대기", flush=True)
+                return
+            arrivals = fetch(plan_a)
+            if arrivals is None:
+                if handle(wait(30), datetime.now(), target_eta):
+                    return
                 continue
-            if choice:
-                return choice
-        return None
-
-    def handle(choice, now, missed_eta):
-        """버튼 처리. 반환 True면 루프 종료."""
-        if choice == "boarded":
-            print(f"[{hhmm(now)}] [탔어요] → 종료", flush=True)
-            return True
-        if choice == "missed":
-            print(f"[{hhmm(now)}] [놓쳤어요] → 재계산 안내", flush=True)
-            on_miss(now, [], missed_eta)  # 그 차는 놓쳤으니 A안 다음 차는 시간표로
-            return True
-        return False
-
-    while True:
-        now = datetime.now()
-        arrivals = fetch(plan_a)
-        if arrivals is None:
-            if handle(wait(30), datetime.now(), target_eta):
+            arrivals = refine(arrivals, plan_a, now, memory, model)
+            if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
+                choice, offset = bot.poll_button(offset)
+                if choice != "boarded":
+                    on_miss(now, arrivals, target_eta)
                 return
-            continue
-        arrivals = refine(arrivals, plan_a, now, memory, model)
-        if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
-            choice, offset = bot.poll_button(offset)
-            if choice != "boarded":
-                on_miss(now, arrivals, target_eta)
-            return
-        cand = planner.pick_target(arrivals, plan_a["route_name"], plan_a["walk_to_stop_min"])
-        seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" + {"STALE": "(멈춤)", "SCHEDULE": "(시간표)"}.get(x.status, "")
-                         for x in arrivals) or "도착 예정 없음"
-        print(f"[{hhmm(now)}] {plan_a['label']} · 목표 {plan_a['route_name']}번 "
-              f"{f'{cand.eta_min:.1f}분 뒤' if cand else '없음'} | 정류장 전체: {seen}", flush=True)
-        jumped = None if msg_id else planner.pick_target(
-            [x for x in arrivals if 0 < x.eta_min <= plan_a["walk_to_stop_min"] and x.status != "SCHEDULE"], plan_a["route_name"], 0)
-        if jumped and not warned_jump:
-            # 왜: 예측이 멈춰 있다 한꺼번에 당겨지면(11-25 154번 15.3분 → 2.2분 [실행]) 알림 시각을 건너뛴다.
-            #     아무 말 없이 놓치게 두지 말고, 이번 차가 어렵다는 것과 대안을 바로 알린다.
-            warned_jump = True
-            j_eta = now + timedelta(minutes=jumped.eta_min)
-            bot.send(f"⚠ 예측이 갑자기 당겨졌어요: {jumped.route}번 {hhmm(j_eta)} 도착 "
-                     f"(걸어서 {plan_a['walk_to_stop_min']}분이라 이번 차는 어려워요)\n"
-                     + miss_message(now, arrive_by, plan_a, plan_b, [],
-                                    refine(fetch(plan_b) or [], plan_b, now, memory_b, model) if plan_b else [],
-                                    j_eta, train_of(now, sch)).replace("혹시 놓치셨나요?\n", ""))
-        if not cand:  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
-            if handle(wait(60), datetime.now(), target_eta):
+            cand = planner.pick_target(arrivals, plan_a["route_name"], plan_a["walk_to_stop_min"])
+            seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" + {"STALE": "(멈춤)", "SCHEDULE": "(시간표)"}.get(x.status, "")
+                             for x in arrivals) or "도착 예정 없음"
+            print(f"[{hhmm(now)}] {plan_a['label']} · 목표 {plan_a['route_name']}번 "
+                  f"{f'{cand.eta_min:.1f}분 뒤' if cand else '없음'} | 정류장 전체: {seen}", flush=True)
+            jumped = None if msg_id else planner.pick_target(
+                [x for x in arrivals if 0 < x.eta_min <= plan_a["walk_to_stop_min"] and x.status != "SCHEDULE"], plan_a["route_name"], 0)
+            if jumped and not warned_jump:
+                # 왜: 예측이 멈춰 있다 한꺼번에 당겨지면(11-25 154번 15.3분 → 2.2분 [실행]) 알림 시각을 건너뛴다.
+                #     아무 말 없이 놓치게 두지 말고, 이번 차가 어렵다는 것과 대안을 바로 알린다.
+                warned_jump = True
+                j_eta = now + timedelta(minutes=jumped.eta_min)
+                bot.send(f"⚠ 예측이 갑자기 당겨졌어요: {jumped.route}번 {hhmm(j_eta)} 도착 "
+                         f"(걸어서 {plan_a['walk_to_stop_min']}분이라 이번 차는 어려워요)\n"
+                         + miss_message(now, arrive_by, plan_a, plan_b, [],
+                                        refine(fetch(plan_b) or [], plan_b, now, memory_b, model) if plan_b else [],
+                                        j_eta, train_of(now, sch)).replace("혹시 놓치셨나요?\n", ""))
+            if not cand:  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
+                if handle(wait(60), datetime.now(), target_eta):
+                    return
+                continue
+            eta = now + timedelta(minutes=cand.eta_min)
+            early = 1.5 if cand.status in planner.WAITING_STATES else 0  # 예측이 불안하면 일찍
+            _, _, notify_at = planner.departure_window(eta, plan_a["walk_to_stop_min"], early)
+            # 왜 max?  조회 간격 때문에 알림 시각이 지나서 보내게 되면, 지난 시각이 아니라 보내는 시각을 적는다
+            text = departure_text(plan_a, cand, eta, max(now, notify_at), planner.arrival_at_destination(eta, plan_a))
+            if not prepared and msg_id is None and notify_at - timedelta(minutes=10) <= now < notify_at:
+                # 기획의 2단계 알림: 10분 전 "슬슬 준비" (버튼 없음)
+                prepared = True
+                bot.send(f"⏰ {hhmm(notify_at)}쯤 출발이에요 · 슬슬 준비하세요\n"
+                         f"{plan_a['label']} · {cand.route}번 {hhmm(eta)} 도착 예정")
+            if msg_id is None and now >= notify_at:
+                target_eta, msg_id = eta, bot.send(text, buttons=True)
+            elif msg_id is not None and planner.should_update_alert(target_eta, eta):
+                bot.edit(msg_id, text)
+                target_eta = eta
+            if handle(wait(planner.poll_interval_sec(cand.eta_min, cand.status)), datetime.now(), target_eta or eta):
                 return
-            continue
-        eta = now + timedelta(minutes=cand.eta_min)
-        early = 1.5 if cand.status in planner.WAITING_STATES else 0  # 예측이 불안하면 일찍
-        _, _, notify_at = planner.departure_window(eta, plan_a["walk_to_stop_min"], early)
-        # 왜 max?  조회 간격 때문에 알림 시각이 지나서 보내게 되면, 지난 시각이 아니라 보내는 시각을 적는다
-        text = departure_text(plan_a, cand, eta, max(now, notify_at), planner.arrival_at_destination(eta, plan_a))
-        if msg_id is None and now >= notify_at:
-            target_eta, msg_id = eta, bot.send(text, buttons=True)
-        elif msg_id is not None and planner.should_update_alert(target_eta, eta):
-            bot.edit(msg_id, text)
-            target_eta = eta
-        if handle(wait(planner.poll_interval_sec(cand.eta_min, cand.status)), datetime.now(), target_eta or eta):
-            return
+
+    if args_now:
+        run_session(datetime.now() + timedelta(hours=3))
+        return
+    while True:  # 요일 반복: 다음 조회 구간까지 기다렸다가 하루치 실행
+        nxt = planner.next_session(datetime.now(), sch.get("days", []), sch["arrive_by"],
+                                   sch.get("watch_from_min", 60), sch.get("grace_min", 30))
+        if not nxt:
+            raise SystemExit("설정의 days에 맞는 요일이 없어요")
+        start_t, end_t = nxt
+        if datetime.now() < start_t:
+            print(f"다음 조회: {start_t:%m-%d(%a) %H:%M} ~ {end_t:%H:%M} (도착 목표 {sch['arrive_by']}) · 기다리는 중", flush=True)
+            while datetime.now() < start_t:
+                time.sleep(min(300, max(1, (start_t - datetime.now()).total_seconds())))
+        run_session(end_t)
+        time.sleep(60)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--mock", action="store_true", help="가짜 응답 + 화면 출력만")
     ap.add_argument("--once", action="store_true", help="한 번만 실행")
+    ap.add_argument("--now", action="store_true", help="요일·시각과 상관없이 지금 바로 한 번 조회 (시험용)")
     a = ap.parse_args()
-    run_mock_once() if a.mock else run_live()
+    run_mock_once() if a.mock else run_live(a.now)

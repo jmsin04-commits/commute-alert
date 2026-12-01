@@ -39,9 +39,16 @@ class Bot:
             raise SystemExit(f"텔레그램 봇 토큰이 맞지 않아요({getattr(e, 'code', e)}). "
                              f"BotFather의 토큰을 TG_BOT_TOKEN에 다시 넣으세요 (보통 46자, 지금 {len(self.token)}자)")
 
-    def send(self, text: str, buttons: bool = False) -> int:
-        """새 알림. 반환 = message_id (나중에 수정할 때 필요)."""
+    silent = False  # True면 무음 알림 (일정의 alert_mode = "silent")
+
+    def send(self, text: str, buttons: bool = False, silent: bool = None) -> int:
+        """새 알림. 반환 = message_id (나중에 수정할 때 필요).
+
+        silent: 텔레그램 무음 알림(disable_notification). 소리·진동 자체는 폰의 텔레그램 알림 설정을 따른다.
+        """
         p = {"chat_id": self.chat_id, "text": text}
+        if self.silent if silent is None else silent:
+            p["disable_notification"] = True
         if buttons:
             p["reply_markup"] = BUTTONS
         return self._call("sendMessage", p)["result"]["message_id"]

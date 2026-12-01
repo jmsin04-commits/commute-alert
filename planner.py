@@ -221,3 +221,32 @@ def _late_min(t: datetime, arrive_by: datetime) -> int:
     """늦는 분(올림). 왜: '1분 미만 늦음'을 0분이라 말하지 않으려고."""
     sec = (t - arrive_by).total_seconds()
     return max(0, int(-(-sec // 60)))
+
+
+DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+def session_window(day: datetime, arrive_by_hm: str, watch_from_min: float = 60, grace_min: float = 30):
+    """그날의 조회 구간 (시작, 끝). 왜: 도착 목표 시각 주변만 조회해야 API 호출과 노트북 전원을 아낀다.
+
+    시작 = 도착 목표 − watch_from_min, 끝 = 도착 목표 + grace_min (그때까지 판단이 안 끝나면 접는다).
+    """
+    h, m = map(int, arrive_by_hm.split(":"))
+    target = day.replace(hour=h, minute=m, second=0, microsecond=0)
+    return target - timedelta(minutes=watch_from_min), target + timedelta(minutes=grace_min)
+
+
+def next_session(now: datetime, days: list, arrive_by_hm: str, watch_from_min: float = 60, grace_min: float = 30):
+    """지금 이후(지금 진행 중인 것 포함) 첫 조회 구간. days: ['mon', …]. 비어 있으면 매일.
+
+    왜: 한 번 등록한 통학은 요일마다 알아서 켜져야 한다 (기획 '반복 일정은 매주 자동').
+    """
+    allowed = {d.lower()[:3] for d in days} if days else set(DAY_KEYS)
+    for add in range(8):
+        day = now + timedelta(days=add)
+        if DAY_KEYS[day.weekday()] not in allowed:
+            continue
+        start, end = session_window(day, arrive_by_hm, watch_from_min, grace_min)
+        if end > now:
+            return start, end
+    return None

@@ -7,7 +7,11 @@
       "arrive_by": "19:11",
       "train_at": "19:21",
       "_arrive_by": "KTX 19:21 출발 10분 전 충주역 도착",
-      "alert_mode": "vibrate",
+      "alert_mode": "sound",
+      "_alert_mode": "sound = 보통 알림(소리·진동은 폰의 텔레그램 알림 설정대로) / silent = 무음 알림",
+      "watch_from_min": 60,
+      "grace_min": 30,
+      "_watch": "days 요일마다 도착 목표 60분 전부터 30분 뒤까지만 자동 조회",
       "plans": {
         "A": {
           "label": "A안 · 체육관",
