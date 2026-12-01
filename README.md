@@ -6,7 +6,7 @@
 나갈 시각에 텔레그램으로 **"지금 출발하세요"**를 보내고, 놓치면 다음 차와 B안을 비교해 안내한다.
 
 ## 📌 한눈에 보기
-> **바로 보기(시연):** https://jmsin04-commits.github.io/commute-alert/docs/ — 11-30 실제 실행 기록을 사이트 화면으로 재생 (실제 조회 없음, `make_demo.py`로 생성)
+> **바로 보기(시연):** https://jmsin04-commits.github.io/commute-alert/ — 11-30 실제 실행 기록을 사이트 화면으로 재생 (실제 조회 없음, `make_demo.py`로 생성)
 
 | | |
 |---|---|
