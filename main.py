@@ -205,7 +205,10 @@ def run_live(args_now: bool = False):
     offset = 0
 
     def run_session(sess_end):
-        """하루치 조회 한 번: 준비 알림 → 출발 알림 → 지나감·버튼 처리 → 놓치면 B안. sess_end가 지나면 접는다."""
+        """하루치 조회 한 번: 준비 알림 → 출발 알림 → 지나감·버튼 처리 → 놓치면 B안. sess_end가 지나면 접는다.
+
+        반환: "boarded"(탔음) · "missed"(놓침 안내를 보냄) · "ended"(조회 시간 끝).
+        """
         nonlocal offset
         arrive_by = at_today(datetime.now(), sch["arrive_by"])
         webstate.update(phase="watching", headline="조회 시작", buttons=False, alert=None, plan=plan_a["label"],
@@ -252,27 +255,27 @@ def run_live(args_now: bool = False):
             return None
 
         def handle(choice, now, missed_eta):
-            """버튼 처리. 반환 True면 루프 종료."""
+            """버튼 처리. 반환: 끝낼 때 "boarded"/"missed", 아니면 None."""
             if choice == "boarded":
                 print(f"[{hhmm(now)}] [탔어요] → 종료", flush=True)
                 webstate.update(phase="boarded", headline="탑승 확인 · 잘 다녀오세요", buttons=False)
-                return True
+                return "boarded"
             if choice == "missed":
                 print(f"[{hhmm(now)}] [놓쳤어요] → 재계산 안내", flush=True)
                 on_miss(now, [], missed_eta)  # 그 차는 놓쳤으니 A안 다음 차는 시간표로
-                return True
-            return False
+                return "missed"
+            return None
 
         while True:
             now = datetime.now()
             if now > sess_end:
                 print(f"[{hhmm(now)}] 오늘 조회 시간이 끝났어요 → 다음 일정까지 대기", flush=True)
                 webstate.update(buttons=False)
-                return
+                return "ended"
             arrivals = fetch(plan_a)
             if arrivals is None:
-                if handle(wait(30), datetime.now(), target_eta):
-                    return
+                if r := handle(wait(30), datetime.now(), target_eta):
+                    return r
                 continue
             arrivals = refine(arrivals, plan_a, now, memory, model)
             if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
@@ -280,9 +283,9 @@ def run_live(args_now: bool = False):
                 choice = webstate.take_command() or choice
                 if choice != "boarded":
                     on_miss(now, arrivals, target_eta)
-                else:
-                    webstate.update(phase="boarded", headline="탑승 확인 · 잘 다녀오세요", buttons=False)
-                return
+                    return "missed"
+                webstate.update(phase="boarded", headline="탑승 확인 · 잘 다녀오세요", buttons=False)
+                return "boarded"
             cand = planner.pick_target(arrivals, plan_a["route_name"], plan_a["walk_to_stop_min"])
             seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" + {"STALE": "(멈춤)", "SCHEDULE": "(시간표)"}.get(x.status, "")
                              for x in arrivals) or "도착 예정 없음"
@@ -307,8 +310,8 @@ def run_live(args_now: bool = False):
                                         refine(fetch(plan_b) or [], plan_b, now, memory_b, model) if plan_b else [],
                                         j_eta, train_of(now, sch)).replace("혹시 놓치셨나요?\n", ""))
             if not cand:  # 회차지 대기 중이면 응답에 없다 → 1분마다 다시 본다
-                if handle(wait(60), datetime.now(), target_eta):
-                    return
+                if r := handle(wait(60), datetime.now(), target_eta):
+                    return r
                 continue
             eta = now + timedelta(minutes=cand.eta_min)
             early = 1.5 if cand.status in planner.WAITING_STATES else 0  # 예측이 불안하면 일찍
@@ -331,8 +334,8 @@ def run_live(args_now: bool = False):
                             (f"⏰ {hhmm(notify_at)}쯤 출발 · 슬슬 준비하세요" if prepared else f"{hhmm(notify_at)}쯤 출발 예정"),
                             route=cand.route, bus_eta=hhmm(eta), notify_at=hhmm(max(now, notify_at) if go else notify_at),
                             arrive_at=hhmm(planner.arrival_at_destination(eta, plan_a)), buttons=go)
-            if handle(wait(planner.poll_interval_sec(cand.eta_min, cand.status)), datetime.now(), target_eta or eta):
-                return
+            if r := handle(wait(planner.poll_interval_sec(cand.eta_min, cand.status)), datetime.now(), target_eta or eta):
+                return r
 
     if args_now:
         run_session(datetime.now() + timedelta(hours=3))
@@ -351,7 +354,13 @@ def run_live(args_now: bool = False):
                             plan=plan_a["label"], schedule=sch.get("name", ""), arrive_by=sch["arrive_by"])
             while datetime.now() < start_t:
                 time.sleep(min(300, max(1, (start_t - datetime.now()).total_seconds())))
-        run_session(end_t)
+        outcome = run_session(end_t)
+        if outcome in ("boarded", "missed"):
+            # 왜: 탔거나 놓침 안내를 이미 보냈는데 조회 구간이 남았다고 다시 시작하면,
+            #     같은 날 다음 버스로 "지금 출발하세요"가 또 온다(12-01 점검에서 발견). 오늘은 여기서 끝.
+            print(f"[{hhmm(datetime.now())}] 오늘 일정 끝({'탑승' if outcome == 'boarded' else '놓침 안내'}) → {hhmm(end_t)} 이후 다음 일정", flush=True)
+            while datetime.now() < end_t:
+                time.sleep(min(300, max(1, (end_t - datetime.now()).total_seconds())))
         time.sleep(60)
 
 
