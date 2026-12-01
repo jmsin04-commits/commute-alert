@@ -260,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
         tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(CONFIG)  # 쓰다 끊겨도 기존 config.json이 깨지지 않게
         print("config.json 저장:", cfg["schedules"][0]["name"], flush=True)
-        self._json({"ok": True, "path": str(CONFIG)})
+        self._json({"ok": True, "path": CONFIG.name})
 
     def log_message(self, *a):
         pass
