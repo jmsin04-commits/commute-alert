@@ -12,6 +12,7 @@ from pathlib import Path
 
 import bus_api
 import planner
+import webstate
 from telegram_bot import Bot
 
 HERE = Path(__file__).parent
@@ -153,8 +154,9 @@ def run_live(args_now: bool = False):
     왜 B안은 놓친 뒤에만 조회?  기획서 규칙: 평소에는 API 호출을 늘리지 않는다.
     """
     key, token, chat = (os.environ.get(k, "") for k in ("TAGO_KEY", "TG_BOT_TOKEN", "TG_CHAT_ID"))
-    if not (key and token and chat):
-        raise SystemExit("환경변수 TAGO_KEY, TG_BOT_TOKEN, TG_CHAT_ID를 먼저 설정하세요 (README 3절)")
+    if not key:
+        raise SystemExit("환경변수 TAGO_KEY를 먼저 설정하세요 (README 3절)")
+    use_tg = bool(token and chat)  # 텔레그램이 없으면 사이트(web.py)로만 알린다
     sch = load_config()["schedules"][0]
     plan_a, plan_b = sch["plans"]["A"], sch["plans"].get("B")
     for plan in (plan_a, plan_b):  # 정류장 번호나 이름만 있으면 ID를 알아서 찾는다
@@ -162,8 +164,21 @@ def run_live(args_now: bool = False):
             bus_api.resolve_plan(plan, key)
             if plan.get("node_id"):
                 print(f"{plan['label']}: 정류장 {plan.get('station_name') or ''} {plan['station_no']} → {plan['node_id']}", flush=True)
-    bot = Bot(token, chat)
-    print(f"텔레그램 봇 확인: @{bot.check()}", flush=True)
+    bot = Bot(token, chat, dry_run=not use_tg)
+    print(f"텔레그램 봇 확인: @{bot.check()}" if use_tg else "텔레그램 없음 → 사이트(http://localhost:8765)로만 알림", flush=True)
+    tg_send, tg_edit = bot.send, bot.edit
+
+    def send(text, buttons=False, silent=None):
+        """텔레그램 + 사이트에 같은 알림. 버튼 달린 알림이면 사이트 버튼도 켠다."""
+        webstate.add_message(text, buttons)
+        if buttons:
+            webstate.update(alert=text)
+        return tg_send(text, buttons, silent)
+
+    def edit(message_id, text, buttons=True):
+        webstate.update(alert=text)
+        return tg_edit(message_id, text, buttons)
+    bot.send, bot.edit = send, edit
     bot.silent = sch.get("alert_mode") == "silent"
     print(f"알림 방식: {'무음' if bot.silent else '소리(폰 설정대로)'}", flush=True)
 
@@ -184,6 +199,9 @@ def run_live(args_now: bool = False):
         """하루치 조회 한 번: 준비 알림 → 출발 알림 → 지나감·버튼 처리 → 놓치면 B안. sess_end가 지나면 접는다."""
         nonlocal offset
         arrive_by = at_today(datetime.now(), sch["arrive_by"])
+        webstate.update(phase="watching", headline="조회 시작", buttons=False, alert=None, plan=plan_a["label"],
+                        schedule=sch.get("name", ""), arrive_by=sch["arrive_by"], train_at=sch.get("train_at"),
+                        next_session=None)
         prepared = False  # 10분 전 "슬슬 준비" 알림은 한 번만
         target_eta, msg_id = None, None
         memory, memory_b = {}, {}  # 예측값이 멈춰 있는지 기억 (planner.correct_arrivals), A·B 정류장 따로
@@ -193,6 +211,7 @@ def run_live(args_now: bool = False):
         warned_jump = False  # 예측 급변 경고는 한 번만
 
         def on_miss(now, arrivals_a, missed_eta):
+            webstate.update(phase="missed", headline="놓친 것 같아요 · 아래 대안을 확인하세요", buttons=False)
             arrivals_b = refine(fetch(plan_b) or [], plan_b, now, memory_b, model) if plan_b and plan_b.get("node_id") else []
             bot.send(miss_message(now, arrive_by, plan_a, plan_b, arrivals_a, arrivals_b, missed_eta,
                                   train_of(now, sch)))
@@ -208,8 +227,14 @@ def run_live(args_now: bool = False):
                 if msg_id is None:
                     time.sleep(left)
                     return None
-                try:
-                    choice, offset = bot.poll_button(offset, timeout=int(min(25, max(1, left))))
+                web = webstate.take_command()  # 사이트에서 누른 버튼
+                if web:
+                    return web
+                if bot.dry_run:  # 텔레그램 없음 → 사이트 버튼만 2초마다 확인
+                    time.sleep(min(2, left))
+                    continue
+                try:  # 왜 5초?  사이트 버튼도 몇 초 안에 반응하게
+                    choice, offset = bot.poll_button(offset, timeout=int(min(5, max(1, left))))
                 except OSError:  # 텔레그램 응답 지연 → 잠깐 쉬고 계속
                     time.sleep(min(5, left))
                     continue
@@ -221,6 +246,7 @@ def run_live(args_now: bool = False):
             """버튼 처리. 반환 True면 루프 종료."""
             if choice == "boarded":
                 print(f"[{hhmm(now)}] [탔어요] → 종료", flush=True)
+                webstate.update(phase="boarded", headline="탑승 확인 · 잘 다녀오세요", buttons=False)
                 return True
             if choice == "missed":
                 print(f"[{hhmm(now)}] [놓쳤어요] → 재계산 안내", flush=True)
@@ -232,6 +258,7 @@ def run_live(args_now: bool = False):
             now = datetime.now()
             if now > sess_end:
                 print(f"[{hhmm(now)}] 오늘 조회 시간이 끝났어요 → 다음 일정까지 대기", flush=True)
+                webstate.update(buttons=False)
                 return
             arrivals = fetch(plan_a)
             if arrivals is None:
@@ -241,12 +268,21 @@ def run_live(args_now: bool = False):
             arrivals = refine(arrivals, plan_a, now, memory, model)
             if target_eta and planner.bus_passed(target_eta, arrivals, plan_a["route_name"], now):
                 choice, offset = bot.poll_button(offset)
+                choice = webstate.take_command() or choice
                 if choice != "boarded":
                     on_miss(now, arrivals, target_eta)
+                else:
+                    webstate.update(phase="boarded", headline="탑승 확인 · 잘 다녀오세요", buttons=False)
                 return
             cand = planner.pick_target(arrivals, plan_a["route_name"], plan_a["walk_to_stop_min"])
             seen = ", ".join(f"{x.route}번 {x.eta_min:.1f}분" + {"STALE": "(멈춤)", "SCHEDULE": "(시간표)"}.get(x.status, "")
                              for x in arrivals) or "도착 예정 없음"
+            webstate.update(arrivals=[{"route": x.route, "eta": hhmm(now + timedelta(minutes=x.eta_min)),
+                                        "min": round(x.eta_min, 1), "status": x.status} for x in sorted(arrivals, key=lambda x: x.eta_min)],
+                            checked=hhmm(now))
+            if not cand and msg_id is None:
+                webstate.update(phase="watching", headline=f"{plan_a['route_name']}번 기다리는 중 · 아직 도착 예정 없음",
+                                bus_eta=None, notify_at=None, arrive_at=None)
             print(f"[{hhmm(now)}] {plan_a['label']} · 목표 {plan_a['route_name']}번 "
                   f"{f'{cand.eta_min:.1f}분 뒤' if cand else '없음'} | 정류장 전체: {seen}", flush=True)
             jumped = None if msg_id else planner.pick_target(
@@ -280,6 +316,12 @@ def run_live(args_now: bool = False):
             elif msg_id is not None and planner.should_update_alert(target_eta, eta):
                 bot.edit(msg_id, text)
                 target_eta = eta
+            go = msg_id is not None
+            webstate.update(phase="go" if go else ("prepare" if prepared else "watching"),
+                            headline="🔔 지금 출발하세요" if go else
+                            (f"⏰ {hhmm(notify_at)}쯤 출발 · 슬슬 준비하세요" if prepared else f"{hhmm(notify_at)}쯤 출발 예정"),
+                            route=cand.route, bus_eta=hhmm(eta), notify_at=hhmm(max(now, notify_at) if go else notify_at),
+                            arrive_at=hhmm(planner.arrival_at_destination(eta, plan_a)), buttons=go)
             if handle(wait(planner.poll_interval_sec(cand.eta_min, cand.status)), datetime.now(), target_eta or eta):
                 return
 
@@ -294,6 +336,10 @@ def run_live(args_now: bool = False):
         start_t, end_t = nxt
         if datetime.now() < start_t:
             print(f"다음 조회: {start_t:%m-%d(%a) %H:%M} ~ {end_t:%H:%M} (도착 목표 {sch['arrive_by']}) · 기다리는 중", flush=True)
+            day = "월화수목금토일"[start_t.weekday()]
+            webstate.update(phase="idle", headline=f"다음 조회 {start_t:%m-%d}({day}) {start_t:%H:%M}부터",
+                            next_session=f"{start_t:%m-%d}({day}) {start_t:%H:%M}~{end_t:%H:%M}", buttons=False,
+                            plan=plan_a["label"], schedule=sch.get("name", ""), arrive_by=sch["arrive_by"])
             while datetime.now() < start_t:
                 time.sleep(min(300, max(1, (start_t - datetime.now()).total_seconds())))
         run_session(end_t)

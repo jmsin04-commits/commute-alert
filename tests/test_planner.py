@@ -258,5 +258,33 @@ class TestSetupPage(unittest.TestCase):
         self.assertEqual((v["arrive_by"], v["days"], v["A"]["use"]), ("", [], False))
 
 
+class TestWebState(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        import webstate
+        self.ws, d = webstate, Path(tempfile.mkdtemp())
+        self.old = (webstate.STATE, webstate.COMMANDS)
+        webstate.STATE, webstate.COMMANDS = d / "state.json", d / "commands.json"
+
+    def tearDown(self):
+        self.ws.STATE, self.ws.COMMANDS = self.old
+
+    def test_update_keeps_messages(self):
+        self.ws.add_message("🔔 지금 출발하세요", buttons=True)
+        self.ws.update(phase="go")
+        s = self.ws.read_state()
+        self.assertEqual((s["phase"], s["buttons"], len(s["messages"])), ("go", True, 1))
+
+    def test_command_taken_once(self):
+        self.ws.push_command("missed")
+        self.assertEqual(self.ws.take_command(), "missed")
+        self.assertIsNone(self.ws.take_command())
+
+    def test_bad_command(self):
+        with self.assertRaises(ValueError):
+            self.ws.push_command("rm")
+
+
 if __name__ == "__main__":
     unittest.main()

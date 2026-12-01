@@ -140,8 +140,9 @@ input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);
 button.sub{background:transparent;color:var(--accent)}#msg{margin:16px 0;padding:10px;border-radius:6px;display:none}
 .ok{background:var(--ok);display:block!important}.err{background:var(--err);display:block!important}
 </style></head><body>
+<p><a href="/" style="color:var(--accent);text-decoration:none">← 지금 상태</a></p>
 <h1>통학 출발 알림 · 설정</h1>
-<p>칸을 채우고 <b>저장</b>을 누르면 <code>config.json</code>에 반영돼요. 다음에 <code>python3 main.py</code>를 켤 때부터 적용돼요.</p>
+<p>칸을 채우고 <b>저장</b>을 누르면 <code>config.json</code>에 반영돼요. 터미널에서 <code>python3 web.py</code>를 다시 켜면 적용돼요.</p>
 <h2>일정</h2>
 <label>이름</label><input id="name" placeholder="예: 하교 → 충주역">
 <label>요일</label><div class="days" id="days">__DAYS__</div>
@@ -193,7 +194,7 @@ async function save(){
     alert_mode: $('alert_mode').value, days: [...document.querySelectorAll('#days input:checked')].map(c => c.value),
     A: plan('A'), B: plan('B') };
   const r = await (await fetch('/save', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json();
-  show(r.ok ? '저장했어요 → ' + r.path + ' · 다음 실행부터 적용돼요' : r.error, r.ok);
+  show(r.ok ? '저장했어요 → ' + r.path + ' · python3 web.py를 다시 켜면 적용돼요' : r.error, r.ok);
 }
 fill();
 </script></body></html>"""
@@ -266,8 +267,6 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-if __name__ == "__main__":
-    print(f"설정 페이지: http://localhost:{PORT}  (끄려면 Ctrl+C)", flush=True)
-    if not os.environ.get("TAGO_KEY"):
-        print("※ TAGO_KEY가 없어 정류장 검색이 안 돼요. source ~/.commute_env 후 다시 켜세요", flush=True)
-    HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+if __name__ == "__main__":  # 예전 이름으로 켜도 같은 사이트(web.py)가 열린다
+    import web
+    web.serve()

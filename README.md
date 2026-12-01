@@ -11,6 +11,7 @@
 | **되는 것** | 요일마다 자동 실행 · 10분 전 "⏰ 슬슬 준비" → "🔔 지금 출발하세요" · [탔어요]/[놓쳤어요] 버튼 · 놓침 판단과 B안 비교 · 시간표·실시간 융합과 노선별 오차 보정 · 자동 기록기 · 단위 테스트 44개 통과 · 설정 페이지(정류장 이름 검색) |
 | **실제 시험** | 2026-11-25·11-30 교통대 정류장에서 실제 버스로 알림 수신, 11-30·12-01 자동 기록(버스 32대, 예측 725건) [실행] |
 | **아직 안 되는 것** | 카카오맵 캡처 → AI 경로 등록, 도보 시간 개인화, 환승 계산, 여러 사용자용 서버·웹앱 |
+| **사이트** | `python3 web.py` → http://localhost:8765 : 지금 할 일·출발 시각·버튼·정류장 도착 목록·최근 알림, 설정은 `/setup`. 텔레그램 토큰이 없으면 사이트로만 알림 |
 | **바로 해 보기** | `python3 main.py --mock --once` (키 없이 가짜 데이터로 알림 흐름 확인) |
 
 ## 1. 구조
@@ -22,6 +23,7 @@
 | `bus_api.py` | TAGO 정류소별 도착예정 조회(충주 33020), 응답 → `Arrival(노선, 남은 분, 노선ID, 남은 정류장)` |
 | `telegram_bot.py` | 알림 보내기·고치기, [탔어요]/[놓쳤어요] 버튼, 버튼 확인(롱폴링). `dry_run`이면 화면 출력만 |
 | `main.py` | `--mock --once` 시연 / 실제 루프(요일마다 자동 실행) |
+| `web.py` · `webstate.py` | 사이트: 지금 상태 화면(3초마다 갱신)·[탔어요]/[놓쳤어요]·설정. 실행 루프와 `state.json`·`commands.json`으로 주고받음 |
 | `setup_page.py` | 설정 페이지(http://localhost:8765): 정류장 이름 검색 → 고르기, 버스·도보·탑승 시간 입력 → `config.json` 저장 |
 | `logger.py` · `analyze.py` | 1분 간격 자동 기록, 실제 통과 시각·노선별 오차 분석 → `logs/model.json` |
 | `backtest.py` | 기록으로 되돌려 시험: "TAGO 그대로" vs "우리 보정"의 놓침·대기 비교 |
@@ -32,7 +34,7 @@
 ## 2. 바로 돌려 보기 (키 없이)
 ```bash
 git clone https://github.com/jmsin04-commits/commute-alert.git && cd commute-alert
-python3 -m unittest discover -s tests     # 44개 OK
+python3 -m unittest discover -s tests     # 47개 OK
 python3 main.py --mock --once             # 18:41 출발 알림 → "혹시 놓치셨나요?" + 다음 999번 vs B안 112번 비교
 ```
 
@@ -56,7 +58,7 @@ python3 backtest.py    # 되돌려 시험: "TAGO 그대로" vs "우리 보정"�
 ```bash
 read -s -p "TAGO 키: " TAGO_KEY && export TAGO_KEY && echo
 export TG_BOT_TOKEN='...' TG_CHAT_ID='...'
-python3 setup_page.py  # 브라우저에서 http://localhost:8765 → 경로 입력·저장 (끝나면 Ctrl+C)
+python3 web.py         # 사이트 http://localhost:8765 → [설정]에서 경로 저장 → Ctrl+C 후 다시 켜면 알림 시작
 python3 main.py        # 999번이 응답에 나타날 때까지 1분마다 확인
 ```
 

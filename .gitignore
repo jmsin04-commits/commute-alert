@@ -1,5 +1,7 @@
-config.json
+*.tmp
 .env
 __pycache__/
-state.json
+commands.json
+config.json
 logs/
+state.json
