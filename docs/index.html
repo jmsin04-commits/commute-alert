@@ -1,0 +1,112 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>통학 출발 알림</title><style>
+:root{--bg:#16181d;--fg:#e6e6e6;--sub:#9aa0a6;--line:#33363d;--box:#1f2228;--accent:#5b8def;--go:#2f9e5b;--warn:#d9a23a;--bad:#d9534f}
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:16px;color:var(--fg);background:var(--bg)}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}header b{font-size:18px}
+a{color:var(--accent);text-decoration:none}.sub{color:var(--sub);font-size:13px}
+.head{margin:12px 0;padding:22px 18px;border-radius:14px;background:var(--box);border:1px solid var(--line)}
+.head h1{margin:0;font-size:26px;line-height:1.3}.head.go{border-color:var(--go);background:#183324}
+.head.prepare{border-color:var(--warn)}.head.missed{border-color:var(--bad);background:#3a1f1f}
+.tiles{display:flex;gap:8px;margin:12px 0}.tile{flex:1;padding:12px;border-radius:10px;background:var(--box);border:1px solid var(--line)}
+.tile .v{font-size:24px;font-weight:700}.tile .k{color:var(--sub);font-size:12px}
+.btns{display:flex;gap:8px;margin:12px 0}.btns button{flex:1;font:inherit;font-size:17px;padding:14px;border-radius:10px;border:0;color:#fff;cursor:pointer}
+#boarded{background:var(--go)}#missed{background:var(--bad)}button:disabled{opacity:.3;cursor:default}
+h2{font-size:15px;margin:22px 0 6px;color:var(--sub)}table{width:100%;border-collapse:collapse}
+td{padding:6px 4px;border-bottom:1px solid var(--line)}td.r{text-align:right;color:var(--sub)}
+.msg{white-space:pre-wrap;padding:10px 12px;margin:6px 0;border-radius:10px;background:var(--box);border:1px solid var(--line)}
+.msg .t{color:var(--sub);font-size:12px;display:block}.note{padding:10px 12px;border-radius:10px;background:#3a2f17;margin:10px 0;display:none}
+</style></head><body>
+<div id="demobar" style="position:sticky;top:0;z-index:9;margin:-16px -16px 12px;padding:10px 16px;background:#24324d;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<b>시연 모드</b><span>2026-11-30 실제 실행 기록 재생 · 실제 조회는 하지 않음</span>
+<span style="margin-left:auto">시각 <b id="clock">18:30</b></span>
+<button onclick="demo.reset()" style="font:inherit;padding:4px 10px;border-radius:6px;border:1px solid #5b8def;background:none;color:#e6e6e6">처음부터</button>
+<button onclick="demo.next()" style="font:inherit;padding:4px 10px;border-radius:6px;border:0;background:#5b8def;color:#fff">다음 ▶</button></div>
+<script>
+// 서버 대신: '/state'·'/button' 요청을 이 페이지 안에서 답한다
+const demo = (() => {
+  const base = {schedule: '하교 → 충주역 (19:21 KTX)', arrive_by: '19:11', train_at: '19:21', plan: 'A안 · 체육관', loop: 'running', messages: []};
+  const steps = [
+    {t: '18:30', phase: 'watching', headline: '18:41쯤 출발 예정', route: '999', bus_eta: '18:49', notify_at: '18:41', arrive_at: '19:07', buttons: false},
+    {t: '18:31', phase: 'prepare', headline: '⏰ 18:41쯤 출발 · 슬슬 준비하세요', msg: '⏰ 18:41쯤 출발이에요 · 슬슬 준비하세요\nA안 · 체육관 · 999번 18:49 도착 예정'},
+    {t: '18:41', phase: 'go', headline: '🔔 지금 출발하세요', buttons: true, msg: '🔔 18:41 지금 출발하세요\nA안 · 체육관 · 999번 18:49 도착 예정\n충주역 19:07 도착 예상'},
+    {t: '18:49', phase: 'missed', headline: '놓친 것 같아요 · 아래 대안을 확인하세요', buttons: false, bus_eta: '20:32', notify_at: '–', arrive_at: '20:50',
+     msg: '혹시 놓치셨나요?\n다음 999번 20:32 (시간표) → 충주역 20:50\n19:21 기차를 놓칠 수 있어요 · 택시를 고려하세요'},
+  ];
+  let i = 0, s = {}, timer = null;
+  const mins = (a, b) => { const [h1, m1] = a.split(':').map(Number), [h2, m2] = b.split(':').map(Number); return (h2 * 60 + m2) - (h1 * 60 + m1); };
+  function apply(k){
+    const st = steps[k]; const {msg, t, ...rest} = st; Object.assign(s, rest, {checked: t});
+    if (msg) s.messages = s.messages.concat([{t, text: msg}]);
+    const left = mins(t, '18:49');
+    s.arrivals = left > 0 ? [{route: '999', eta: '18:49', min: left, status: 'SCHEDULE'}] : [{route: '999', eta: '20:32', min: mins(t, '20:32'), status: 'SCHEDULE'}];
+    document.getElementById('clock').textContent = t;
+  }
+  function schedule(){ clearTimeout(timer); if (i < steps.length - 1) timer = setTimeout(next, 5000); }
+  function next(){ if (i < steps.length - 1 && s.phase !== 'boarded') { i += 1; apply(i); } schedule(); refresh(); }
+  function reset(){ i = 0; s = JSON.parse(JSON.stringify(base)); apply(0); schedule(); refresh(); }
+  function press(c){
+    clearTimeout(timer);
+    if (c === 'boarded') { Object.assign(s, {phase: 'boarded', headline: '탑승 확인 · 잘 다녀오세요', buttons: false}); }
+    else { i = steps.length - 1; apply(i); s.messages[s.messages.length - 1].text = s.messages[s.messages.length - 1].text.replace('혹시 놓치셨나요?', '[놓쳤어요]를 눌렀어요 → 다시 계산'); }
+    setTimeout(refresh, 300);
+  }
+  s = JSON.parse(JSON.stringify(base)); apply(0);
+  return {next, reset, press, state: () => s, start: schedule};
+})();
+const realFetch = window.fetch;
+window.fetch = async (url, opt) => {
+  const json = o => ({json: async () => o});
+  if (url === '/state') return json(demo.state());
+  if (url === '/button') { demo.press(JSON.parse(opt.body).choice); return json({ok: true}); }
+  return realFetch(url, opt);
+};
+</script>
+<header><b>통학 출발 알림</b><a href="https://github.com/jmsin04-commits/commute-alert">코드 보기</a></header>
+<div class="sub" id="sched"></div>
+<div class="note" id="note"></div>
+<div class="head" id="headbox"><h1 id="head">불러오는 중…</h1><div class="sub" id="plan"></div></div>
+<div class="tiles">
+<div class="tile"><div class="k">출발 시각</div><div class="v" id="notify">–</div></div>
+<div class="tile"><div class="k" id="buslabel">버스 도착</div><div class="v" id="bus">–</div></div>
+<div class="tile"><div class="k">목적지 도착</div><div class="v" id="arrive">–</div></div></div>
+<div class="btns"><button id="boarded" disabled onclick="press('boarded')">탔어요</button><button id="missed" disabled onclick="press('missed')">놓쳤어요</button></div>
+<h2>정류장 도착 예정 <span class="sub" id="checked"></span></h2><table id="arr"></table>
+<h2>최근 알림</h2><div id="msgs"></div>
+<script>
+const $ = id => document.getElementById(id);
+const tag = {STALE: '멈춤 보정', SCHEDULE: '시간표'};
+const loopNote = {no_key: '버스 조회가 꺼져 있어요: 터미널에서 source ~/.commute_env 후 python3 web.py를 다시 켜 주세요.',
+  no_config: '아직 설정이 없어요. 오른쪽 위 [설정]에서 경로를 저장한 뒤 python3 web.py를 다시 켜 주세요.',
+  stopped: '실행 루프가 멈췄어요: '};
+function row(cells){ const tr = document.createElement('tr');
+  cells.forEach((c, i) => { const td = document.createElement('td'); td.textContent = c; if (i) td.className = 'r'; tr.appendChild(td); }); return tr; }
+async function refresh(){
+  let s; try { s = await (await fetch('/state')).json(); } catch (e) { $('head').textContent = '사이트 서버에 연결할 수 없어요'; return; }
+  const n = $('note'); const msg = loopNote[s.loop] ? loopNote[s.loop] + (s.loop === 'stopped' ? s.loop_error : '') : '';
+  let stale = '';
+  if (s.updated && s.loop === 'running' && s.phase && s.phase !== 'idle' && Date.now() - Date.parse(s.updated) > 6 * 60000) stale = '5분 넘게 갱신이 없어요 · 터미널을 확인하세요';
+  n.textContent = msg || stale; n.style.display = (msg || stale) ? 'block' : 'none';
+  $('sched').textContent = [s.schedule, s.arrive_by && ('도착 목표 ' + s.arrive_by), s.train_at && ('기차 ' + s.train_at)].filter(Boolean).join(' · ');
+  $('head').textContent = s.headline || (s.loop === 'running' ? '시작하는 중…' : '대기 중');
+  $('plan').textContent = [s.plan, s.next_session && ('다음 조회 ' + s.next_session)].filter(Boolean).join(' · ');
+  $('headbox').className = 'head ' + (s.phase || '');
+  $('notify').textContent = s.notify_at || '–'; $('bus').textContent = s.bus_eta || '–';
+  $('buslabel').textContent = s.route ? s.route + '번 도착' : '버스 도착'; $('arrive').textContent = s.arrive_at || '–';
+  $('boarded').disabled = $('missed').disabled = !s.buttons;
+  $('checked').textContent = s.checked ? '· ' + s.checked + ' 조회' : '';
+  const t = $('arr'); t.innerHTML = '';
+  (s.arrivals || []).forEach(a => t.appendChild(row([a.route + '번', a.eta + ' (' + a.min + '분)', tag[a.status] || '실시간'])));
+  if (!(s.arrivals || []).length) t.appendChild(row(['도착 예정 없음', '', '']));
+  const m = $('msgs'); m.innerHTML = '';
+  (s.messages || []).slice().reverse().forEach(x => { const d = document.createElement('div'); d.className = 'msg';
+    const tm = document.createElement('span'); tm.className = 't'; tm.textContent = x.t; d.appendChild(tm);
+    d.appendChild(document.createTextNode(x.text)); m.appendChild(d); });
+  if (!(s.messages || []).length) m.textContent = '아직 보낸 알림이 없어요';
+}
+async function press(c){
+  $('boarded').disabled = $('missed').disabled = true;
+  const r = await (await fetch('/button', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({choice: c})})).json();
+  $('head').textContent = r.ok ? (c === 'boarded' ? '확인했어요 · 잘 다녀오세요' : '확인했어요 · 다음 버스를 계산할게요') : r.error;
+}
+refresh(); setInterval(refresh, 1000); demo.start();
+</script></body></html>
