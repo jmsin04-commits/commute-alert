@@ -219,5 +219,33 @@ class TestChooseStation(unittest.TestCase):
         self.assertIsNone(bus_api.choose_station(self.C, "충주역"))
 
 
+class TestSetupPage(unittest.TestCase):
+    def setUp(self):
+        import setup_page
+        self.sp = setup_page
+        self.cur = setup_page.load_current()
+        self.form = setup_page.form_values(self.cur)
+
+    def test_roundtrip_keeps_plan(self):
+        cfg = self.sp.build_config(self.form, self.cur)
+        a = cfg["schedules"][0]["plans"]["A"]
+        self.assertEqual((a["station_no"], a["route_name"], len(a["timetable_weekday"])), ("43076", "999", 20))
+
+    def test_bad_time_rejected(self):
+        self.form["arrive_by"] = "7시"
+        with self.assertRaises(ValueError):
+            self.sp.build_config(self.form, self.cur)
+
+    def test_new_station_drops_old_timetable(self):
+        self.form["A"].update(station_no="43071", timetable="")
+        a = self.sp.build_config(self.form, self.cur)["schedules"][0]["plans"]["A"]
+        self.assertNotIn("timetable_weekday", a)
+        self.assertNotIn("timetable_offset_min", a)
+
+    def test_b_off(self):
+        self.form["B"]["use"] = False
+        self.assertNotIn("B", self.sp.build_config(self.form, self.cur)["schedules"][0]["plans"])
+
+
 if __name__ == "__main__":
     unittest.main()
