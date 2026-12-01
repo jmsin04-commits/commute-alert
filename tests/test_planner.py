@@ -304,5 +304,36 @@ class TestDestinationText(unittest.TestCase):
         self.assertNotIn("농협", msg)
 
 
+class TestCaptureReader(unittest.TestCase):
+    """2026-12-01 카카오맵 캡처 3장을 OCR 줄 모양으로 옮긴 것 (OCR 자체는 PC에서 실행)."""
+
+    def test_detail_screen(self):
+        import capture_reader as cr
+        lines = ["29분", "오후 8:09 - 8:38 · 1,650원", "16분 6분 6분", "충북 충주시 대소원면 검단리 123", "도보 1km (16분)",
+                 "한국교통대(농협.건너편) 43072", "급행 급행1(시티자이맞은편-우... 9분 7초 조정밀", "급행 급행1, 급행2",
+                 "버스가 자주 오지 않아요.", "급행1,급행2 방면을 확인하세요. 안내시작"]
+        r = cr.parse_lines(lines)
+        self.assertEqual((r["station_name"], r["station_no"], r["routes"]), ("한국교통대(농협.건너편)", "43072", ["급행1", "급행2"]))
+        self.assertEqual((r["walk"], r["ride"], r["after"]), (16, 6, 6))
+        self.assertNotIn("destination", r)
+
+    def test_list_screen_first_route_only(self):
+        import capture_reader as cr
+        lines = ["전체 9 버스 9 지하철 0 버스+지하철 0", "오후 7:54 출발 추천순", "빠른 도착", "29분", "오후 7:59 - 8:28 · 1,650원",
+                 "16분 6분 6분", "한국교통대(농협.건너편) 43072", "일반 159(수월2-차고지(끝)) 4분 56초",
+                 "일반 141(안락2(종점)-차고지(끝))(주덕-차... 25분 외 45대", "충주역", "안내시작",
+                 "21분", "긴 대기 포함 · 오후 8:27 - 8:48 · 1,650원", "5분 9분 6분", "한국교통대(체육관) 43076"]
+        r = cr.parse_lines(lines)
+        self.assertEqual((r["station_no"], r["routes"], r["destination"]), ("43072", ["159", "141"], "충주역"))
+        self.assertEqual((r["walk"], r["ride"], r["after"]), (16, 6, 6))
+
+    def test_cut_top_card(self):
+        import capture_reader as cr
+        lines = ["급행 급행1(시티자이맞은편-우미린)(코아루퍼스트... 9분 8초", "급행 급행1 외 4대", "충주역", "안내시작", "35분",
+                 "오전 8:33 ~ , 긴 대기 포함 · 1,650원", "16분 12분 6분", "교통대(철도뒷길시내방향) 64450", "일반 103", "충주역", "안내시작"]
+        r = cr.parse_lines(lines)
+        self.assertEqual((r["station_no"], r["routes"], r["ride"], r["destination"]), ("64450", ["103"], 12, "충주역"))
+
+
 if __name__ == "__main__":
     unittest.main()

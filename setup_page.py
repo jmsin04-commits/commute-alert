@@ -190,6 +190,22 @@ function plan(k){ const s = $(k+'_pick'); const o = s.options[s.selectedIndex];
     station_name: o && o.dataset.name ? o.dataset.name : (init[k].station_name || $(k+'_name').value.trim()),
     routes: $(k+'_routes').value, walk: $(k+'_walk').value, ride: $(k+'_ride').value,
     after: $(k+'_after').value, timetable: $(k+'_timetable').value }; }
+async function fromCapture(k){
+  const f = $(k+'_cap').files[0]; if (!f) { show('캡처 파일을 먼저 고르세요', false); return; }
+  show('캡처 읽는 중… (처음엔 OCR 모델을 불러와 1분쯤 걸려요)', true);
+  const r = await (await fetch('/capture', {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: f})).json();
+  if (!r.ok) { show(r.error, false); return; }
+  const v = r.values, got = [];
+  if (v.routes) { $(k+'_routes').value = v.routes.join(', '); got.push('버스 ' + v.routes.join(', ')); }
+  if (v.walk != null) { $(k+'_walk').value = v.walk; got.push('도보 ' + v.walk + '분'); }
+  if (v.ride != null) { $(k+'_ride').value = v.ride; got.push('탑승 ' + v.ride + '분'); }
+  if (v.after != null) { $(k+'_after').value = v.after; got.push('내린 뒤 ' + v.after + '분'); }
+  if (v.destination && !$('destination').value) $('destination').value = v.destination;
+  if (v.station_name) { $(k+'_name').value = v.station_name; await search(k);
+    const o = [...$(k+'_pick').options].find(o => o.value === v.station_no); if (o) $(k+'_pick').value = o.value; }
+  show(got.length || v.station_name ? '캡처에서 읽었어요: ' + [v.station_name && (v.station_name + ' ' + (v.station_no || '')), ...got].filter(Boolean).join(' · ') + ' · 맞는지 확인하세요'
+                                     : '캡처에서 경로를 찾지 못했어요. 경로 상세 화면을 캡처해 주세요', !!(got.length || v.station_name));
+}
 function show(t, ok){ const m = $('msg'); m.textContent = t; m.className = ok ? 'ok' : 'err'; }
 async function save(){
   const body = { name: $('name').value, destination: $('destination').value, arrive_by: $('arrive_by').value, train_at: $('train_at').value,
@@ -202,6 +218,8 @@ fill();
 </script></body></html>"""
 
 PLAN = """<h2>__T__</h2>__USE__<div id="__K___box">
+<label>카카오맵 캡처로 채우기 <small>대중교통 경로 화면 캡처 한 장 → 정류장·버스·시간 자동 입력 (확인 후 고치세요)</small></label>
+<div class="row"><input type="file" id="__K___cap" accept="image/*"><button class="sub" style="flex:0 0 auto" onclick="fromCapture('__K__')">캡처 읽기</button></div>
 <label>정류장 이름 <small>카카오맵에 보이는 이름 (일부만 써도 됨)</small></label>
 <div class="row"><input id="__K___name" placeholder="예: 한국교통대(체육관)"><button class="sub" style="flex:0 0 auto" onclick="search('__K__')">검색</button></div>
 <label>정류장 고르기</label><select id="__K___pick"><option value="">먼저 검색하세요</option></select>
@@ -251,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, b"{}")
 
     def do_POST(self):
+        if self.path == "/capture":
+            return self._capture()
         if self.path != "/save":
             return self._send(404, b"{}")
         try:
@@ -264,6 +284,22 @@ class Handler(BaseHTTPRequestHandler):
         tmp.replace(CONFIG)  # 쓰다 끊겨도 기존 config.json이 깨지지 않게
         print("config.json 저장:", cfg["schedules"][0]["name"], flush=True)
         self._json({"ok": True, "path": CONFIG.name})
+
+    def _capture(self):
+        """카카오맵 캡처 → 설정 칸 값 (capture_reader: 게임 번역기의 EasyOCR 코드)."""
+        n = int(self.headers.get("Content-Length", 0))
+        if not 0 < n <= 15 * 1024 * 1024:
+            return self._json({"ok": False, "error": "캡처 파일이 비었거나 너무 커요 (15MB까지)"})
+        data = self.rfile.read(n)
+        try:
+            import capture_reader
+            lines = capture_reader.read_image_bytes(data)
+        except ImportError:
+            return self._json({"ok": False, "error": "이 파이썬에 easyocr가 없어요: pip install easyocr 후 다시 켜 주세요"})
+        except ValueError as e:
+            return self._json({"ok": False, "error": str(e)})
+        print("캡처 OCR:", " | ".join(lines), flush=True)
+        return self._json({"ok": True, "values": capture_reader.parse_lines(lines), "lines": lines})
 
     def log_message(self, *a):
         pass

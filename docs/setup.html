@@ -21,6 +21,7 @@ window.fetch = async (url, opt) => {
   const json = o => ({json: async () => o});
   if (url.startsWith('/search')) { const q = norm(decodeURIComponent(url.split('q=')[1] || ''));
     return json({items: STOPS.filter(c => norm(c.nodenm).includes(q))}); }
+  if (url === '/capture') return json({ok: false, error: '시연 모드에서는 캡처 읽기를 할 수 없어요 (PC에서 python3 web.py로 실행)'});
   if (url === '/save') { const b = JSON.parse(opt.body);
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.arrive_by)) return json({ok: false, error: '도착 목표 시각: 19:11처럼 시:분으로 적어 주세요'});
     if (!b.days.length) return json({ok: false, error: '요일을 하나 이상 골라 주세요'});
@@ -40,6 +41,8 @@ window.fetch = async (url, opt) => {
 <div><label>기차 시각 <small>(없으면 비움)</small></label><input id="train_at" placeholder="예: 19:21"></div></div>
 <label>알림 방식</label><select id="alert_mode"><option value="sound">보통 (폰 설정대로 소리·진동)</option><option value="silent">무음</option></select>
 <h2>A안 (평소 타는 길)</h2><div id="A_box">
+<label>카카오맵 캡처로 채우기 <small>대중교통 경로 화면 캡처 한 장 → 정류장·버스·시간 자동 입력 (확인 후 고치세요)</small></label>
+<div class="row"><input type="file" id="A_cap" accept="image/*"><button class="sub" style="flex:0 0 auto" onclick="fromCapture('A')">캡처 읽기</button></div>
 <label>정류장 이름 <small>카카오맵에 보이는 이름 (일부만 써도 됨)</small></label>
 <div class="row"><input id="A_name" placeholder="예: 한국교통대(체육관)"><button class="sub" style="flex:0 0 auto" onclick="search('A')">검색</button></div>
 <label>정류장 고르기</label><select id="A_pick"><option value="">먼저 검색하세요</option></select>
@@ -50,6 +53,8 @@ window.fetch = async (url, opt) => {
 <label>시간표 <small>(선택 · 실시간이 안 나오는 노선이면 정류장 출발 시각을 쉼표로)</small></label>
 <textarea id="A_timetable" rows="2" placeholder="예: 08:42, 09:05, 09:28"></textarea></div>
 <h2>B안 (놓쳤을 때 대안)</h2><label style="font-weight:400"><input type="checkbox" id="B_use" style="width:auto" onchange="toggleB()"> B안 사용</label><div id="B_box">
+<label>카카오맵 캡처로 채우기 <small>대중교통 경로 화면 캡처 한 장 → 정류장·버스·시간 자동 입력 (확인 후 고치세요)</small></label>
+<div class="row"><input type="file" id="B_cap" accept="image/*"><button class="sub" style="flex:0 0 auto" onclick="fromCapture('B')">캡처 읽기</button></div>
 <label>정류장 이름 <small>카카오맵에 보이는 이름 (일부만 써도 됨)</small></label>
 <div class="row"><input id="B_name" placeholder="예: 한국교통대(체육관)"><button class="sub" style="flex:0 0 auto" onclick="search('B')">검색</button></div>
 <label>정류장 고르기</label><select id="B_pick"><option value="">먼저 검색하세요</option></select>
@@ -96,6 +101,22 @@ function plan(k){ const s = $(k+'_pick'); const o = s.options[s.selectedIndex];
     station_name: o && o.dataset.name ? o.dataset.name : (init[k].station_name || $(k+'_name').value.trim()),
     routes: $(k+'_routes').value, walk: $(k+'_walk').value, ride: $(k+'_ride').value,
     after: $(k+'_after').value, timetable: $(k+'_timetable').value }; }
+async function fromCapture(k){
+  const f = $(k+'_cap').files[0]; if (!f) { show('캡처 파일을 먼저 고르세요', false); return; }
+  show('캡처 읽는 중… (처음엔 OCR 모델을 불러와 1분쯤 걸려요)', true);
+  const r = await (await fetch('/capture', {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: f})).json();
+  if (!r.ok) { show(r.error, false); return; }
+  const v = r.values, got = [];
+  if (v.routes) { $(k+'_routes').value = v.routes.join(', '); got.push('버스 ' + v.routes.join(', ')); }
+  if (v.walk != null) { $(k+'_walk').value = v.walk; got.push('도보 ' + v.walk + '분'); }
+  if (v.ride != null) { $(k+'_ride').value = v.ride; got.push('탑승 ' + v.ride + '분'); }
+  if (v.after != null) { $(k+'_after').value = v.after; got.push('내린 뒤 ' + v.after + '분'); }
+  if (v.destination && !$('destination').value) $('destination').value = v.destination;
+  if (v.station_name) { $(k+'_name').value = v.station_name; await search(k);
+    const o = [...$(k+'_pick').options].find(o => o.value === v.station_no); if (o) $(k+'_pick').value = o.value; }
+  show(got.length || v.station_name ? '캡처에서 읽었어요: ' + [v.station_name && (v.station_name + ' ' + (v.station_no || '')), ...got].filter(Boolean).join(' · ') + ' · 맞는지 확인하세요'
+                                     : '캡처에서 경로를 찾지 못했어요. 경로 상세 화면을 캡처해 주세요', !!(got.length || v.station_name));
+}
 function show(t, ok){ const m = $('msg'); m.textContent = t; m.className = ok ? 'ok' : 'err'; }
 async function save(){
   const body = { name: $('name').value, destination: $('destination').value, arrive_by: $('arrive_by').value, train_at: $('train_at').value,

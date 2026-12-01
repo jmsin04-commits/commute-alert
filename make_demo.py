@@ -68,6 +68,7 @@ window.fetch = async (url, opt) => {
   const json = o => ({json: async () => o});
   if (url.startsWith('/search')) { const q = norm(decodeURIComponent(url.split('q=')[1] || ''));
     return json({items: STOPS.filter(c => norm(c.nodenm).includes(q))}); }
+  if (url === '/capture') return json({ok: false, error: '시연 모드에서는 캡처 읽기를 할 수 없어요 (PC에서 python3 web.py로 실행)'});
   if (url === '/save') { const b = JSON.parse(opt.body);
     if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(b.arrive_by)) return json({ok: false, error: '도착 목표 시각: 19:11처럼 시:분으로 적어 주세요'});
     if (!b.days.length) return json({ok: false, error: '요일을 하나 이상 골라 주세요'});
