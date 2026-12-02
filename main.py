@@ -163,13 +163,13 @@ def run_live(args_now: bool = False):
     왜 B안은 놓친 뒤에만 조회?  기획서 규칙: 평소에는 API 호출을 늘리지 않는다.
     """
     key, token, chat = (os.environ.get(k, "") for k in ("TAGO_KEY", "TG_BOT_TOKEN", "TG_CHAT_ID"))
-    if not key:
-        raise SystemExit("환경변수 TAGO_KEY를 먼저 설정하세요 (README 3절)")
     use_tg = bool(token and chat)  # 텔레그램이 없으면 사이트(web.py)로만 알린다
     sch = load_config()["schedules"][0]
     plan_a, plan_b = sch["plans"]["A"], sch["plans"].get("B")
+    if not key and not plan_a.get("walk_only"):  # 도보만이면 버스 조회가 없으니 키가 없어도 된다
+        raise SystemExit("환경변수 TAGO_KEY를 먼저 설정하세요 (README 3절)")
     for plan in (plan_a, plan_b):  # 정류장 번호나 이름만 있으면 ID를 알아서 찾는다
-        if plan and not plan.get("node_id"):
+        if plan and not plan.get("node_id") and not plan.get("walk_only"):
             bus_api.resolve_plan(plan, key)
             if plan.get("node_id"):
                 print(f"{plan['label']}: 정류장 {plan.get('station_name') or ''} {plan['station_no']} → {plan['node_id']}", flush=True)
@@ -204,6 +204,31 @@ def run_live(args_now: bool = False):
             return None
     offset = 0
 
+    def walk_session(arrive_by, sess_end):
+        """버스 없이 걸어서만 가는 길: 10분 전 준비 → 출발 시각에 "지금 출발하세요". 반환 "walked" 또는 "ended"."""
+        walk = plan_a.get("walk_to_stop_min", 10)
+        prep_at, leave = planner.walk_departure(arrive_by, walk, plan_a.get("margin_min", 3))
+        dest = plan_a.get("dest", "도착지")
+        common = dict(route=None, bus_eta=None, arrivals=[], notify_at=hhmm(leave), arrive_at=hhmm(leave + timedelta(minutes=walk)))
+        prepared = False
+        while True:
+            now = datetime.now()
+            if now > sess_end:
+                return "ended"
+            if now >= leave:
+                bot.send(f"🚶 {hhmm(now)} 지금 출발하세요\n걸어서 {walk:g}분 → {dest} {hhmm(now + timedelta(minutes=walk))} 도착 예상"
+                         f" (목표 {hhmm(arrive_by)})")
+                webstate.update(phase="go", headline="🚶 지금 출발하세요", buttons=False, **common)
+                print(f"[{hhmm(now)}] 도보 출발 알림 → 오늘 일정 끝", flush=True)
+                return "walked"
+            if not prepared and now >= prep_at:
+                bot.send(f"⏰ {hhmm(leave)}쯤 출발이에요 · 슬슬 준비하세요\n걸어서 {walk:g}분 → {dest}")
+                prepared = True
+            webstate.update(phase="prepare" if prepared else "watching", buttons=False, **common,
+                            headline=f"⏰ {hhmm(leave)}쯤 출발 · 슬슬 준비하세요" if prepared else f"{hhmm(leave)}쯤 출발 예정 (도보)")
+            nxt = leave if prepared else min(prep_at, leave)
+            time.sleep(max(1, min(30, (nxt - now).total_seconds())))
+
     def run_session(sess_end):
         """하루치 조회 한 번: 준비 알림 → 출발 알림 → 지나감·버튼 처리 → 놓치면 B안. sess_end가 지나면 접는다.
 
@@ -214,6 +239,8 @@ def run_live(args_now: bool = False):
         webstate.update(phase="watching", headline="조회 시작", buttons=False, alert=None, plan=plan_a["label"],
                         schedule=sch.get("name", ""), arrive_by=sch["arrive_by"], train_at=sch.get("train_at"),
                         next_session=None)
+        if plan_a.get("walk_only"):
+            return walk_session(arrive_by, sess_end)
         prepared = False  # 10분 전 "슬슬 준비" 알림은 한 번만
         target_eta, msg_id = None, None
         memory, memory_b = {}, {}  # 예측값이 멈춰 있는지 기억 (planner.correct_arrivals), A·B 정류장 따로
@@ -355,10 +382,10 @@ def run_live(args_now: bool = False):
             while datetime.now() < start_t:
                 time.sleep(min(300, max(1, (start_t - datetime.now()).total_seconds())))
         outcome = run_session(end_t)
-        if outcome in ("boarded", "missed"):
+        if outcome in ("boarded", "missed", "walked"):
             # 왜: 탔거나 놓침 안내를 이미 보냈는데 조회 구간이 남았다고 다시 시작하면,
             #     같은 날 다음 버스로 "지금 출발하세요"가 또 온다(12-01 점검에서 발견). 오늘은 여기서 끝.
-            print(f"[{hhmm(datetime.now())}] 오늘 일정 끝({'탑승' if outcome == 'boarded' else '놓침 안내'}) → {hhmm(end_t)} 이후 다음 일정", flush=True)
+            print(f"[{hhmm(datetime.now())}] 오늘 일정 끝({dict(boarded='탑승', missed='놓침 안내', walked='도보 출발').get(outcome)}) → {hhmm(end_t)} 이후 다음 일정", flush=True)
             while datetime.now() < end_t:
                 time.sleep(min(300, max(1, (end_t - datetime.now()).total_seconds())))
         time.sleep(60)

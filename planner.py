@@ -250,3 +250,12 @@ def next_session(now: datetime, days: list, arrive_by_hm: str, watch_from_min: f
         if end > now:
             return start, end
     return None
+
+
+def walk_departure(arrive_by: datetime, walk_min: float, margin_min: float = 3, prep_min: float = 10):
+    """버스 없이 걸어서만 가는 길: (준비 알림 시각, 출발 시각).
+
+    출발 = 도착 목표 − 도보 − 여유. 왜 여유?  신호·엘리베이터 같은 작은 지연에도 늦지 않게.
+    """
+    leave = arrive_by - timedelta(minutes=walk_min + margin_min)
+    return leave - timedelta(minutes=prep_min), leave

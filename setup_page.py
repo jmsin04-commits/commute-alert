@@ -54,6 +54,9 @@ def _num(v, field: str) -> float:
 
 def build_plan(form: dict, old: dict, name: str) -> dict:
     """폼의 한 안(A/B) → config의 plan. 폼에 없는 기존 값(시간표 보정 등)은 그대로 둔다."""
+    if form.get("mode") == "walk":  # 걸어서만: 정류장·버스 없음 → 도착 목표에서 도보 시간을 거꾸로 계산
+        return {"label": f"{name} · 도보", "walk_only": True,
+                "walk_to_stop_min": _num(form.get("walk"), f"{name} 도보 시간"), "margin_min": 3}
     if not form.get("station_no"):
         raise ValueError(f"{name}: 정류장을 검색해서 하나 골라 주세요")
     routes = [r.strip() for r in re.split(r"[,\s]+", form.get("routes", "")) if r.strip()]
@@ -119,6 +122,9 @@ def form_values(current: dict) -> dict:
     def plan(p):
         if not p:
             return {"use": False}
+        if p.get("walk_only"):
+            return {"use": True, "mode": "walk", "walk": p.get("walk_to_stop_min", ""), "station_no": "",
+                    "routes": "", "ride": "", "after": "", "timetable": ""}
         r = p.get("route_name", "")
         return {"use": True, "station_name": p.get("station_name", ""), "station_no": str(p.get("station_no", "")),
                 "routes": ", ".join(r) if isinstance(r, list) else str(r),
@@ -162,15 +168,23 @@ function fill(){
   $('name').value = init.name; $('destination').value = init.destination || ''; $('arrive_by').value = init.arrive_by; $('train_at').value = init.train_at;
   $('alert_mode').value = init.alert_mode;
   document.querySelectorAll('#days input').forEach(c => c.checked = init.days.includes(c.value));
+  $('A_mode').value = init.A.mode || 'bus'; toggleMode();
   for (const k of ['A','B']) { const p = init[k];
     if (k === 'B') { $('B_use').checked = !!p.use; toggleB(); }
     if (!p.use) continue;
+    if (p.mode === 'walk') { $(k+'_walk').value = p.walk; continue; }
     $(k+'_name').value = p.station_name || ''; $(k+'_routes').value = p.routes; $(k+'_walk').value = p.walk;
     $(k+'_ride').value = p.ride; $(k+'_after').value = p.after; $(k+'_timetable').value = p.timetable;
     const s = $(k+'_pick'); s.innerHTML = '';
     const o = document.createElement('option'); o.value = p.station_no;
     o.textContent = (p.station_name ? p.station_name + ' · ' : '') + p.station_no + ' (지금 설정)'; s.appendChild(o);
   }
+}
+function toggleMode(){
+  const walk = $('A_mode').value === 'walk';
+  $('A_bus').style.display = walk ? 'none' : '';
+  document.querySelectorAll('#A_box .busonly').forEach(e => e.style.display = walk ? 'none' : '');
+  $('A_walklabel').textContent = walk ? '도착지까지 도보(분)' : '정류장까지 도보(분)';
 }
 function toggleB(){ $('B_box').style.display = $('B_use').checked ? '' : 'none'; }
 async function search(k){
@@ -186,7 +200,7 @@ async function search(k){
   show(r.items.length > 1 ? '후보가 ' + r.items.length + '곳이에요. 카카오맵의 정류장 번호와 같은 곳을 골라 주세요 (건너편 주의)' : '정류장을 찾았어요', true);
 }
 function plan(k){ const s = $(k+'_pick'); const o = s.options[s.selectedIndex];
-  return { use: k === 'A' || $('B_use').checked, station_no: s.value,
+  return { use: k === 'A' || $('B_use').checked, mode: k === 'A' ? $('A_mode').value : 'bus', station_no: s.value,
     station_name: o && o.dataset.name ? o.dataset.name : (init[k].station_name || $(k+'_name').value.trim()),
     routes: $(k+'_routes').value, walk: $(k+'_walk').value, ride: $(k+'_ride').value,
     after: $(k+'_after').value, timetable: $(k+'_timetable').value }; }
@@ -217,26 +231,28 @@ async function save(){
 fill();
 </script></body></html>"""
 
-PLAN = """<h2>__T__</h2>__USE__<div id="__K___box">
+PLAN = """<h2>__T__</h2>__USE__<div id="__K___box">__MODE__<div id="__K___bus">
 <label>카카오맵 캡처로 채우기 <small>대중교통 경로 화면 캡처 한 장 → 정류장·버스·시간 자동 입력 (확인 후 고치세요)</small></label>
 <div class="row"><input type="file" id="__K___cap" accept="image/*"><button class="sub" style="flex:0 0 auto" onclick="fromCapture('__K__')">캡처 읽기</button></div>
 <label>정류장 이름 <small>카카오맵에 보이는 이름 (일부만 써도 됨)</small></label>
 <div class="row"><input id="__K___name" placeholder="예: 한국교통대(체육관)"><button class="sub" style="flex:0 0 auto" onclick="search('__K__')">검색</button></div>
 <label>정류장 고르기</label><select id="__K___pick"><option value="">먼저 검색하세요</option></select>
 <label>버스 번호 <small>여러 개면 쉼표로 (예: 112, 159, 급행1)</small></label><input id="__K___routes" placeholder="예: 999">
-<div class="row"><div><label>정류장까지 도보(분)</label><input id="__K___walk" type="number" min="0" placeholder="5"></div>
-<div><label>버스 탑승(분)</label><input id="__K___ride" type="number" min="0" placeholder="11"></div>
-<div><label>내린 뒤 도보(분)</label><input id="__K___after" type="number" min="0" placeholder="0"></div></div>
+</div><div class="row"><div><label id="__K___walklabel">정류장까지 도보(분)</label><input id="__K___walk" type="number" min="0" placeholder="5"></div>
+<div class="busonly"><label>버스 탑승(분)</label><input id="__K___ride" type="number" min="0" placeholder="11"></div>
+<div class="busonly"><label>내린 뒤 도보(분)</label><input id="__K___after" type="number" min="0" placeholder="0"></div></div><div class="busonly">
 <label>시간표 <small>(선택 · 실시간이 안 나오는 노선이면 정류장 출발 시각을 쉼표로)</small></label>
-<textarea id="__K___timetable" rows="2" placeholder="예: 08:42, 09:05, 09:28"></textarea></div>"""
+<textarea id="__K___timetable" rows="2" placeholder="예: 08:42, 09:05, 09:28"></textarea></div></div>"""
 
 
 def page(current: dict) -> bytes:
     days = "".join(f'<label><input type="checkbox" value="{k}"> {v}</label>' for k, v in DAYS)
-    a = PLAN.replace("__T__", "A안 (평소 타는 길)").replace("__USE__", "").replace("__K__", "A")
+    mode = ('<label>이동 방법</label><select id="A_mode" onchange="toggleMode()"><option value="bus">버스 타고 가기</option>'
+            '<option value="walk">걸어서만 가기 (버스 없음)</option></select>')
+    a = PLAN.replace("__T__", "A안 (평소 타는 길)").replace("__USE__", "").replace("__MODE__", mode).replace("__K__", "A")
     b = PLAN.replace("__T__", "B안 (놓쳤을 때 대안)").replace(
         "__USE__", '<label style="font-weight:400"><input type="checkbox" id="B_use" style="width:auto" onchange="toggleB()"> B안 사용</label>'
-    ).replace("__K__", "B")
+    ).replace("__MODE__", "").replace("__K__", "B")
     init = json.dumps(form_values(current), ensure_ascii=False).replace("</", "<\\/")
     html = PAGE.replace("__DAYS__", days).replace("__PLAN_A__", a).replace("__PLAN_B__", b).replace("__INIT__", init)
     return html.encode("utf-8")

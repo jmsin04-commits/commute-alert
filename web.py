@@ -119,11 +119,13 @@ class Handler(setup_page.Handler):
 
 def start_loop():
     """실행 루프(main.run_live)를 뒤에서 돌린다. 설정·키가 없으면 켜지 않고 이유를 사이트에 보여 준다."""
-    if not os.environ.get("TAGO_KEY"):
-        LOOP["state"] = "no_key"
-        return
-    if not setup_page.load_current():  # 설정 페이지로 저장한 설정이 있어야 (데모 예시 값으로 돌지 않게)
+    cfg = setup_page.load_current()
+    if not cfg:  # 설정 페이지로 저장한 설정이 있어야 (데모 예시 값으로 돌지 않게)
         LOOP["state"] = "no_config"
+        return
+    walk_only = cfg["schedules"][0]["plans"]["A"].get("walk_only")
+    if not os.environ.get("TAGO_KEY") and not walk_only:  # 도보만이면 버스 조회가 없어 키 불필요
+        LOOP["state"] = "no_key"
         return
     import main
 

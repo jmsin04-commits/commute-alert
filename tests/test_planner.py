@@ -335,5 +335,23 @@ class TestCaptureReader(unittest.TestCase):
         self.assertEqual((r["station_no"], r["routes"], r["ride"], r["destination"]), ("64450", ["103"], 12, "충주역"))
 
 
+class TestWalkOnly(unittest.TestCase):
+    def test_walk_departure(self):
+        from datetime import datetime
+        import planner as pl
+        prep, leave = pl.walk_departure(datetime(2026, 12, 2, 9, 0), 12, 3)
+        self.assertEqual((prep.strftime("%H:%M"), leave.strftime("%H:%M")), ("08:35", "08:45"))
+
+    def test_setup_walk_plan(self):
+        import setup_page
+        form = {"name": "등교", "destination": "공학관", "days": ["mon"], "arrive_by": "09:00", "train_at": "",
+                "alert_mode": "sound", "A": {"use": True, "mode": "walk", "walk": "12"}, "B": {"use": False}}
+        cfg = setup_page.build_config(form, {})
+        a = cfg["schedules"][0]["plans"]["A"]
+        self.assertEqual((a["walk_only"], a["walk_to_stop_min"], a["label"]), (True, 12, "A안 · 도보"))
+        self.assertNotIn("station_no", a)
+        self.assertEqual(setup_page.form_values(cfg)["A"]["mode"], "walk")
+
+
 if __name__ == "__main__":
     unittest.main()
